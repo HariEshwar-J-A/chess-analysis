@@ -62,8 +62,9 @@ function run(site: ChessComAdapter): void {
     port = p;
     p.onDisconnect.addListener(() => port === p && (port = null));
     p.onMessage.addListener((m: FromPanel) => {
-      if (m.type === 'arrows') overlay.setArrows(watching() && !full ? m.arrows : [], state?.flipped ?? false);
+      if (m.type === 'arrows') overlay.setMarks(watching() && !full ? m.arrows : [], watching() && !full ? m.badge : null, state?.flipped ?? false);
       else if (m.type === 'jump' && watching()) site.jump(m.ply);
+      else if (m.type === 'step' && watching()) site.step(m.by);
       else if (m.type === 'view') setFull(m.full);
     });
     send({ type: 'theme', theme });
@@ -71,6 +72,15 @@ function run(site: ChessComAdapter): void {
     send({ type: 'view', full });
     if (state) send({ type: 'state', state });
   });
+
+  // In the full view the arrow keys belong to Kibitz, even after a click outside its frame.
+  document.addEventListener('keydown', (e) => {
+    const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]');
+    if (!full || typing || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    send({ type: 'key', key: e.key });
+  }, true);
 
   chrome.runtime.onMessage.addListener((m, sender) => {
     if (sender.id === chrome.runtime.id && m?.type === 'toggle') setFull(!full);

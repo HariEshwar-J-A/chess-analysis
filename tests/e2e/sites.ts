@@ -29,9 +29,9 @@ ${board ? `<wc-chess-board class="board"></wc-chess-board>
   if (b) b.game = { getMode: () => ({ name: g.mode }), getPlayingAs: () => g.as, getResult: () => g.result, getVariant: () => 'chess',
     getHeaders: () => ({ White: 'Morphy', Black: 'Duke', WhiteElo: '2690', BlackElo: '2100', Result: g.result, TimeControl: '180' }),
     getRawLines: () => [L.sans.slice(0, g.moves).map((san, i) => ({ san, beforeFen: L.fens[i] }))],
-    getSelectedNode: () => g.ply ? { ids: { move: g.ply - 1, line: 0 } } : undefined, getFEN: () => L.fens[g.ply],
+    getSelectedNode: () => g.side ? { ids: { move: 0, line: 1 } } : g.ply ? { ids: { move: g.ply - 1, line: 0 } } : undefined, getFEN: () => g.side ?? L.fens[g.ply],
     getPGN: () => L.sans.map((s, i) => s + ' {[%clk 0:0' + (2 - Math.floor(i / 17)) + ':' + String(59 - ((i * 3) % 50)).padStart(2, '0') + ']}').join(' '),
-    getOptions: () => ({ flipped: false }), moveForward: () => { g.ply++ }, moveBackward: () => { g.ply-- } };
+    getOptions: () => ({ flipped: false }), moveForward: () => { g.ply++ }, moveBackward: () => { if (g.side) g.side = null; else g.ply-- }, resetToMainLine: () => { g.side = null } };
 </script></body></html>`;
 
 export async function fakeChessCom(context: BrowserContext, o: { user: string | null }): Promise<void> {

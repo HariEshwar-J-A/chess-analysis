@@ -164,6 +164,10 @@ export class ChessComAdapter {
     return this.user;
   }
 
+  step(by: 1 | -1): void {
+    window.postMessage({ kibitz: 'step', by }, location.origin);
+  }
+
   jump(ply: number): void {
     window.postMessage({ kibitz: 'jump', ply }, location.origin);
   }

@@ -43,6 +43,13 @@ export interface Arrow {
   kind: 'best' | 'alt' | 'played';
 }
 
+/** The kind of move just played, shown on the corner of the piece that made it. */
+export interface Badge {
+  square: string;
+  kind: string;
+  glyph: string;
+}
+
 /** The look of the host page, for the panel to wear. Images and the font are data URLs. */
 export interface Theme {
   colors: Record<string, string>;
@@ -55,10 +62,14 @@ export type ToPanel =
   | { type: 'state'; state: GameState }
   | { type: 'view'; full: boolean }
   | { type: 'theme'; theme: Theme }
-  | { type: 'account'; user: string | null };
+  | { type: 'account'; user: string | null }
+  /** An arrow key pressed while the page, not the panel, had the focus. */
+  | { type: 'key'; key: string };
 export type FromPanel =
-  | { type: 'arrows'; arrows: Arrow[] }
+  | { type: 'arrows'; arrows: Arrow[]; badge: Badge | null }
   | { type: 'jump'; ply: number }
+  /** One move on or back from wherever the page's board is, side lines included. */
+  | { type: 'step'; by: 1 | -1 }
   | { type: 'view'; full: boolean };
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';

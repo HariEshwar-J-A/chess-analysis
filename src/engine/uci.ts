@@ -45,10 +45,10 @@ export class Engine {
   private tail: Promise<unknown>;
   private searching = false;
 
-  constructor(private io: Transport) {
+  constructor(private io: Transport, hash = 32) {
     io.onLine((l) => this.listeners.slice().forEach((f) => f(l)));
     this.tail = this.command('uci', 'uciok').then(() => {
-      io.send('setoption name Hash value 32');
+      io.send(`setoption name Hash value ${hash}`);
       return this.command('isready', 'readyok');
     });
   }

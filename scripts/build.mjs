@@ -9,10 +9,12 @@ for (const f of ['panel.html', 'panel.css', 'icons']) cpSync(`static/${f}`, `dis
 const json = (f) => JSON.parse(readFileSync(f, 'utf8'));
 writeFileSync('dist/manifest.json', JSON.stringify({ ...json('static/manifest.json'), version: json('package.json').version }, null, 2));
 
-// The single-threaded lite build. It looks for the .wasm with its own base name.
+// Single-threaded builds: the panel sits in a frame on Chess.com, where threads are not available.
+// Each looks for the .wasm with its own base name.
 const sf = 'node_modules/stockfish/';
-cpSync(`${sf}bin/stockfish-19-lite-single.js`, 'dist/engine/stockfish.js');
-cpSync(`${sf}bin/stockfish-19-lite-single.wasm`, 'dist/engine/stockfish.wasm');
+for (const [from, to] of [['lite-single', 'lite'], ['single', 'full']]) {
+  for (const ext of ['js', 'wasm']) cpSync(`${sf}bin/stockfish-19-${from}.${ext}`, `dist/engine/stockfish-${to}.${ext}`);
+}
 cpSync(`${sf}Copying.txt`, 'dist/engine/COPYING.txt');
 cpSync('THIRD_PARTY.md', 'dist/THIRD_PARTY.md');
 cpSync('LICENSE', 'dist/LICENSE');

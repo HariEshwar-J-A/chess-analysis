@@ -1,6 +1,7 @@
 import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js';
 import type { Line as GameLine } from './game';
 import { identifyOpening, type Opening } from './openings';
+import type { SideMove } from './sidelines';
 import type { Line, PositionEval } from './types';
 
 export type Quality =
@@ -20,6 +21,9 @@ export const QUALITY: Record<Quality, { label: string; glyph: string; nag?: numb
   blunder: { label: 'Blunder', glyph: '??', nag: 4 },
 };
 
+/** What an error was about, when the lines make it clear. */
+export type Theme = 'mateAllowed' | 'mateMissed' | 'materialLost' | 'materialMissed' | 'position';
+
 export type Phase = 'opening' | 'middlegame' | 'endgame';
 
 export interface MoveReview {
@@ -34,6 +38,10 @@ export interface MoveReview {
   bestSan?: string;
   bestLine: string[];
   comment: string;
+  theme?: Theme;
+  /** The engine's first choice was played. */
+  first: boolean;
+  piece: PieceSymbol;
   phase: Phase;
   seconds?: number;
 }
@@ -43,6 +51,11 @@ export interface SideReport {
   acpl: number | null;
   counts: Record<Quality, number>;
   phases: Partial<Record<Phase, number>>;
+  /** Share of moves, outside theory, that were the engine's first choice (0-100). */
+  firstChoice: number | null;
+  /** Accuracy by the piece moved. */
+  pieces: Partial<Record<PieceSymbol, number>>;
+  themes: Partial<Record<Theme, number>>;
 }
 
 export interface Report {
@@ -209,15 +222,16 @@ const mateFor = (l: Line | undefined, color: Color): number | null => {
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
 
 function explain(
-  r: Omit<MoveReview, 'comment'>, before: string, after: string, played: string,
+  r: Omit<MoveReview, 'comment' | 'theme'>, before: string, after: string, played: string,
   best: Line, reply: Line, opening: Opening | null,
-): string {
+): { comment: string; theme?: Theme } {
+  const say = (comment: string, theme?: Theme) => ({ comment, theme });
   const us = r.color;
   const them: Color = us === 'w' ? 'b' : 'w';
   const parts: string[] = [];
-  if (reply.mated) return 'Checkmate.';
-  if (r.quality === 'book') return opening ? `Theory: ${opening.name}.` : 'A known opening move.';
-  if (r.quality === 'forced') return 'The only legal move.';
+  if (reply.mated) return say('Checkmate.');
+  if (r.quality === 'book') return say(opening ? `Theory: ${opening.name}.` : 'A known opening move.');
+  if (r.quality === 'forced') return say('The only legal move.');
 
   const bad = r.quality === 'inaccuracy' || r.quality === 'mistake' || r.quality === 'blunder';
   if (bad) {
@@ -226,11 +240,13 @@ function explain(
     const loss = materialSwing(after, reply.pv, us);
     const replySan = toSan(after, reply.pv, 1)[0];
     const bestGain = materialSwing(before, best.pv, us);
-    if (theirMate && !mateFor(best, them)) parts.push(`Allows mate in ${theirMate}${replySan ? `, starting with ${replySan}` : ''}.`);
-    else if (ourMate) parts.push(`Misses mate in ${ourMate}.`);
+    let theme: Theme = 'position';
+    if (theirMate && !mateFor(best, them)) theme = 'mateAllowed', parts.push(`Allows mate in ${theirMate}${replySan ? `, starting with ${replySan}` : ''}.`);
+    else if (ourMate) theme = 'mateMissed', parts.push(`Misses mate in ${ourMate}.`);
     else if (loss.swing <= -2 && loss.lost && bestGain.swing > loss.swing) {
+      theme = 'materialLost';
       parts.push(`Loses material${replySan ? ` after ${replySan}` : ''}: a ${NAME[loss.lost]} goes in the main line.`);
-    } else if (bestGain.swing >= 2) parts.push('Misses a chance to win material.');
+    } else if (bestGain.swing >= 2) theme = 'materialMissed', parts.push('Misses a chance to win material.');
     else {
       const [was, now] = [evalWords(best, us), evalWords(reply, us)];
       parts.push(was === now ? `Still ${now}, but gives up ground: ${formatEval(best)} becomes ${formatEval(reply)}.` : `Goes from ${was} to ${now}.`);
@@ -247,18 +263,18 @@ function explain(
       }
       parts.push(`${r.bestSan} was best${why}.`);
     }
-    return parts.join(' ');
+    return say(parts.join(' '), theme);
   }
-  if (r.quality === 'brilliant') return `Gives up material, and it works: ${us === 'w' ? 'White' : 'Black'} is ${evalWords(reply, us)}.`;
+  if (r.quality === 'brilliant') return say(`Gives up material, and it works: ${us === 'w' ? 'White' : 'Black'} is ${evalWords(reply, us)}.`);
   if (r.quality === 'great') {
-    return r.winAfter >= 70 ? 'The only move that keeps the advantage.' : r.winAfter >= 42 ? 'The only move that keeps the balance.' : 'The only move that keeps the game going.';
+    return say(r.winAfter >= 70 ? 'The only move that keeps the advantage.' : r.winAfter >= 42 ? 'The only move that keeps the balance.' : 'The only move that keeps the game going.');
   }
   const m = mateFor(reply, us);
-  if (m) return `Keeps a forced mate in ${m}.`;
+  if (m) return say(`Keeps a forced mate in ${m}.`);
   const fork = forkTargets(after, played.slice(2, 4) as Square, us);
-  if (r.quality === 'best' && fork.length >= 2) return `Hits the ${list(fork.map((p) => NAME[p]))} at once.`;
-  if (r.quality === 'best') return `The engine's first choice. ${us === 'w' ? 'White' : 'Black'} is ${evalWords(reply, us)}.`;
-  return r.bestSan ? `Fine. ${r.bestSan} was slightly more precise.` : 'Fine.';
+  if (r.quality === 'best' && fork.length >= 2) return say(`Hits the ${list(fork.map((p) => NAME[p]))} at once.`);
+  if (r.quality === 'best') return say(`The engine's first choice. ${us === 'w' ? 'White' : 'Black'} is ${evalWords(reply, us)}.`);
+  return say(r.bestSan ? `Fine. ${r.bestSan} was slightly more precise.` : 'Fine.');
 }
 
 export function reviewMove(
@@ -279,7 +295,8 @@ export function reviewMove(
   const legal = new Chess(p.before).moves().length;
 
   let quality: Quality;
-  if (opening && i < opening.bookPlies) quality = 'book';
+  // Even named lines hold blunders (the fool's mate has a name), so theory only excuses small losses.
+  if (opening && i < opening.bookPlies && drop < 10) quality = 'book';
   else if (legal === 1) quality = 'forced';
   else if (drop >= 20) quality = 'blunder';
   else if (drop >= 10) quality = 'mistake';
@@ -296,29 +313,41 @@ export function reviewMove(
   if (clocks?.[i] !== undefined && clocks[i - 2] !== undefined) {
     seconds = Math.max(0, clocks[i - 2] - clocks[i] + increment);
   }
-  const base: Omit<MoveReview, 'comment'> = {
+  const base: Omit<MoveReview, 'comment' | 'theme'> = {
     ply: i + 1, san: p.san, color: p.color, quality, winBefore, winAfter,
     accuracy: moveAccuracy(winBefore, winAfter),
     cpLoss: isBest ? 0 : Math.max(0, sign * (lineCp(best) - lineCp(reply))),
     bestSan: isBest ? undefined : toSan(p.before, best.pv, 1)[0],
     bestLine: toSan(p.before, best.pv),
+    first: isBest,
+    piece: new Chess(p.before).get(p.uci.slice(0, 2) as Square)?.type ?? 'p',
     phase: phaseOf(p.before, i + 1, opening?.bookPlies ?? 0),
     seconds,
   };
-  return { ...base, comment: explain(base, p.before, p.after, p.uci, best, reply, opening) };
+  return { ...base, ...explain(base, p.before, p.after, p.uci, best, reply, opening) };
 }
+
+/** Reviews already worked out, by ply. They hold while both evaluations are the same objects. */
+export type ReviewCache = Map<number, { a: PositionEval; b: PositionEval; m: MoveReview }>;
+
+const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
 
 const emptyCounts = () => Object.fromEntries(Object.keys(QUALITY).map((q) => [q, 0])) as Record<Quality, number>;
 
 export function buildReport(
-  game: GameLine, evalOf: (fen: string) => PositionEval | undefined, clocks?: number[], timeControl?: string,
+  game: GameLine, evalOf: (fen: string) => PositionEval | undefined, clocks?: number[], timeControl?: string, cache?: ReviewCache,
 ): Report {
   const opening = game.initialFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') ? identifyOpening(game.fens) : null;
   const increment = Number(/\+(\d+)$/.exec(timeControl ?? '')?.[1] ?? 0);
   const evals = game.fens.map(evalOf);
   const moves = game.plies.map((_, i) => {
     const a = evals[i], b = evals[i + 1];
-    return a && b ? reviewMove(game, i, a, b, opening, clocks, increment) : null;
+    if (!a || !b) return null;
+    const hit = cache?.get(i);
+    if (hit?.a === a && hit.b === b) return hit.m;
+    const m = reviewMove(game, i, a, b, opening, clocks, increment);
+    cache?.set(i, { a, b, m });
+    return m;
   });
   const wins = evals.map((e) => (e ? lineWin(e.lines[0]) : 50));
 
@@ -329,12 +358,21 @@ export function buildReport(
     const phases: Partial<Record<Phase, number>> = {};
     for (const ph of ['opening', 'middlegame', 'endgame'] as const) {
       const xs = mine.filter((m) => m.phase === ph);
-      if (xs.length) phases[ph] = xs.reduce((a, m) => a + m.accuracy, 0) / xs.length;
+      if (xs.length) phases[ph] = mean(xs.map((m) => m.accuracy));
     }
+    const pieces: SideReport['pieces'] = {};
+    for (const t of ['p', 'n', 'b', 'r', 'q', 'k'] as const) {
+      const xs = mine.filter((m) => m.piece === t);
+      if (xs.length) pieces[t] = mean(xs.map((m) => m.accuracy));
+    }
+    const themes: SideReport['themes'] = {};
+    for (const m of mine) if (m.theme) themes[m.theme] = (themes[m.theme] ?? 0) + 1;
+    const free = mine.filter((m) => m.quality !== 'book' && m.quality !== 'forced');
     return {
       accuracy: gameAccuracy(wins, mine.map((m) => ({ index: m.ply - 1, accuracy: m.accuracy }))),
       acpl: mine.length ? mine.reduce((a, m) => a + m.cpLoss, 0) / mine.length : null,
-      counts, phases,
+      counts, phases, pieces, themes,
+      firstChoice: free.length ? (free.filter((m) => m.first).length / free.length) * 100 : null,
     };
   };
 
@@ -358,8 +396,11 @@ export function formatEval(l: Line | undefined): string {
   return `${v > 0 ? '+' : ''}${v.toFixed(Math.abs(v) >= 10 ? 1 : 2)}`;
 }
 
+const pgnEval = (l: Line | undefined): string =>
+  !l || l.mated ? '' : l.mate !== undefined ? `[%eval #${l.mate}] ` : `[%eval ${((l.cp ?? 0) / 100).toFixed(2)}] `;
+
 /** PGN with evaluations, NAGs and comments, readable by Lichess and most databases. */
-export function annotatedPgn(headers: Record<string, string>, game: GameLine, report: Report, evalOf: (fen: string) => PositionEval | undefined): string {
+export function annotatedPgn(headers: Record<string, string>, game: GameLine, report: Report, evalOf: (fen: string) => PositionEval | undefined, sidelines?: ReadonlyMap<number, SideMove[]>): string {
   const tags = { ...headers };
   if (game.initialFen !== game.fens[0] || !game.initialFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq')) {
     tags.SetUp = '1';
@@ -369,16 +410,34 @@ export function annotatedPgn(headers: Record<string, string>, game: GameLine, re
   const start = game.initialFen.split(' ');
   let number = Number(start[5]) || 1;
   const body: string[] = [];
+  const no = (n: number, color: Color, first: boolean) => (color === 'w' ? [`${n}.`] : first ? [`${n}...`] : []);
+  /** The user's lines, as PGN variations: an alternative goes right after the move it replaces. */
+  const variations = (alts: SideMove[], n: number): string[] => alts.flatMap((m) => ['(', ...sideLine([m], n, true), ')']);
+  const sideLine = ([m, ...others]: SideMove[], n: number, first: boolean): string[] => {
+    if (!m) return [];
+    const ev = pgnEval(evalOf(m.after)?.lines[0]);
+    return [...no(n, m.color, first), m.san, ...(ev ? [`{ ${ev.trimEnd()} }`] : []), ...variations(others, n),
+      ...sideLine(m.children, m.color === 'b' ? n + 1 : n, !!ev || others.length > 0)];
+  };
   game.plies.forEach((p, i) => {
     body.push(p.color === 'w' ? `${number}.` : `${number}...`, p.san);
-    if (p.color === 'b') number++;
     const m = report.moves[i];
     const nag = m && QUALITY[m.quality].nag;
     if (nag) body.push(`$${nag}`);
     const l = evalOf(p.after)?.lines[0];
-    const ev = !l || l.mated ? '' : l.mate !== undefined ? `[%eval #${l.mate}] ` : `[%eval ${((l.cp ?? 0) / 100).toFixed(2)}] `;
+    const ev = pgnEval(l);
     const note = nag && m ? m.comment : '';
     if (ev || note) body.push(`{ ${ev}${note}`.trimEnd() + ' }');
+    body.push(...variations(sidelines?.get(i) ?? [], number));
+    if (p.color === 'b') number++;
   });
+  // Lines that go on from the last move of the game have no move to stand beside. Repeating that
+  // move inside the variation keeps them valid PGN.
+  const after = sidelines?.get(game.plies.length) ?? [];
+  const end = game.plies.at(-1);
+  if (end) {
+    const n = end.color === 'b' ? number - 1 : number;
+    for (const m of after) body.push('(', ...no(n, end.color, true), end.san, ...sideLine([m], number, false), ')');
+  }
   return `${head}\n\n${body.join(' ')} ${headers.Result ?? '*'}\n`;
 }

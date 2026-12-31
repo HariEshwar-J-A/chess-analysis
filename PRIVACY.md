@@ -17,7 +17,7 @@ Kibitz has no server. Its developer does not receive, sell or share any data abo
 
 **What is stored**
 
-- A username you typed and your Kibitz settings are kept in Chrome's extension storage on your device. While you are playing, a note of which tab has your game is kept until the browser closes. Removing the extension deletes all of it.
+- A username you typed, your Kibitz settings, and the side lines you tried in games (for the 200 most recent) are kept in Chrome's extension storage on your device. While you are playing, a note of which tab has your game is kept until the browser closes. Removing the extension deletes all of it.
 
 Kibitz's use of information follows the Chrome Web Store User Data Policy, including the Limited Use requirements.
 

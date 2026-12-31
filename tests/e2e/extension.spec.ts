@@ -1,4 +1,5 @@
 import { chromium, expect, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fakeChessCom } from './sites';
 
@@ -43,6 +44,19 @@ test('sits in the game sidebar as a tab and stays in step with the board', async
   await page.waitForTimeout(2500);
   await page.screenshot({ path: 'test-results/docked.png' });
 
+  await panel.getByRole('button', { name: 'Previous move' }).click();
+  await expect.poll(() => pagePly(page)).toBe(17);
+  await panel.getByRole('button', { name: 'Next move' }).click();
+  await expect.poll(() => pagePly(page)).toBe(18);
+
+  // A move tried on the site's own board becomes a side line, and stepping back leaves it again.
+  await page.evaluate(() => void ((window as unknown as { g: { side: string } }).g.side = 'rn2kb1r/p3qppp/2p2n2/1B2p1B1/4P3/1QN5/PPP2PPP/R3K2R b KQkq - 0 10'));
+  await expect(panel.locator('#moves .side')).toHaveText(/10\. Bxb5/);
+  await expect(panel.locator('#insight')).toContainText('Your line');
+  await expect(panel.locator('#moves .mv')).toHaveCount(33);
+  await panel.getByRole('button', { name: 'Previous move' }).click();
+  await expect(panel.locator('#insight')).toContainText('9… b5');
+
   await page.getByText('New Game').click(); // the site's own tab gets its place back
   await expect.poll(() => hasPanel(page)).toBe(false);
   await tab(page).click();
@@ -63,7 +77,7 @@ test("lists the signed-in user's old games and analyses one without leaving the 
   await expect(panel.locator('#board img')).toHaveCount(32); // the site's own piece set
   for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight');
   await expect(panel.locator('#insight')).toContainText('10. Nxb5');
-  await expect(panel.locator('#footer')).toContainText('Stockfish 19', { timeout: 90_000 });
+  await expect(panel.locator('#loader')).toContainText('Whole game analysed', { timeout: 90_000 });
   await page.screenshot({ path: 'test-results/full.png' });
   await panel.getByRole('tab', { name: 'Game report' }).click();
   await expect(panel.locator('.acc strong').first()).toHaveText(/^\d/);
@@ -156,6 +170,53 @@ test('playing locks this tab and every other one, until the game ends', async ({
   await panelOf(mine);
   await watching.bringToFront();
   await expect(other.locator('#content')).toBeVisible();
+});
+
+test('moves tried on the board are kept beside the game and exported', async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto('https://www.chess.com/home');
+  await menu(page).click();
+  const panel = await panelOf(page);
+  await panel.locator('.game').first().click();
+  const square = (s: string) => panel.locator(`#board [data-sq=${s}]`);
+  await panel.locator('#moves .mv', { hasText: 'Nf3' }).click();
+  await square('d7').click(); // by clicking
+  await square('d5').click();
+  await expect(panel.locator('#moves .side')).toHaveText(/2… d5/);
+  await square('e4').dragTo(square('d5')); // and by dragging
+  await expect(panel.locator('#moves .side')).toHaveText(/2… d5 ?3\. exd5/);
+  await expect(panel.locator('#moves .mv')).toHaveCount(33);
+  await expect(panel.locator('#insight .q')).toBeVisible({ timeout: 20_000 }); // graded like any move
+  await page.screenshot({ path: 'test-results/sideline.png' });
+
+  await page.mouse.click(400, 20); // away from the frame: the arrow keys still work
+  await page.keyboard.press('ArrowLeft');
+  await expect(panel.locator('#moves .side [aria-current]')).toHaveText(/d5/);
+  const [file] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download' }).click()]);
+  const pgn = readFileSync(await file.path(), 'utf8');
+  expect(pgn).toMatch(/2\.\.\. d6 .*\( 2\.\.\. d5 .*3\. exd5 .*\) 3\. d4/s);
+
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await menu(page).click();
+  const again = await panelOf(page);
+  await again.locator('.game').first().click();
+  await expect(again.locator('#moves .side')).toHaveText(/2… d5 ?3\. exd5/);
+  await again.getByRole('button', { name: /Remove the line/ }).click();
+  await expect(again.locator('#moves .side')).toHaveCount(0);
+});
+
+test('the full-size engine can be chosen', async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto('https://www.chess.com/game/live/1');
+  const panel = await panelOf(page);
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  await panel.getByRole('combobox', { name: 'Depth' }).selectOption('quick');
+  await panel.getByRole('combobox', { name: 'Engine' }).selectOption('full');
+  await expect(panel.locator('#loader')).toContainText('%');
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: 'test-results/loading.png' });
+  await expect(panel.locator('#loader')).toContainText('Stockfish 19 Full, depth 12', { timeout: 90_000 });
 });
 
 test('tabs are independent', async ({ context }) => {
