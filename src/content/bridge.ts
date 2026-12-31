@@ -101,5 +101,10 @@ setInterval(() => {
 setInterval(() => post({ kibitz: 'user', user: chessComUser() }), 2000);
 post({ kibitz: 'user', user: chessComUser() });
 window.addEventListener('message', (e) => {
-  if (e.source === window && e.data?.kibitz === 'jump') jumpTo(Number(e.data.ply));
+  if (e.source !== window) return;
+  if (e.data?.kibitz === 'jump') jumpTo(Number(e.data.ply));
+  if (e.data?.kibitz === 'step') {
+    const g = chessComBoard()?.game;
+    attempt(() => (e.data.by > 0 ? g.moveForward() : g.moveBackward()));
+  }
 });

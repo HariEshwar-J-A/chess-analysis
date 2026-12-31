@@ -1,4 +1,4 @@
-import type { Arrow, Theme } from '../core/types';
+import type { Arrow, Badge, Theme } from '../core/types';
 import type { ChessComAdapter } from '../sites/chesscom';
 
 const CSS = `
@@ -48,6 +48,7 @@ export class Overlay {
   private wanted: 'page' | 'full' | null = null;
   private place: Place | null = null;
   private arrows: Arrow[] = [];
+  private badge: Badge | null = null;
   private flipped = false;
   private drawn = '';
 
@@ -125,8 +126,9 @@ export class Overlay {
     this.pill.textContent = 'Analyse with Kibitz';
   }
 
-  setArrows(arrows: Arrow[], flipped: boolean): void {
+  setMarks(arrows: Arrow[], badge: Badge | null, flipped: boolean): void {
     this.arrows = arrows;
+    this.badge = badge;
     this.flipped = flipped;
     this.draw();
   }
@@ -137,6 +139,7 @@ export class Overlay {
     this.wanted = this.place = null;
     this.win.hidden = true;
     this.arrows = [];
+    this.badge = null;
     this.draw();
   }
 
@@ -163,19 +166,19 @@ export class Overlay {
   }
 
   private draw(): void {
-    const el = this.arrows.length && this.wanted === 'page' ? this.site.board() : null;
+    const el = (this.arrows.length || this.badge) && this.wanted === 'page' ? this.site.board() : null;
     if (!el) {
       if (this.drawn) this.svg.replaceChildren();
       this.drawn = '';
       return;
     }
     const r = el.getBoundingClientRect();
-    const key = JSON.stringify([r.left, r.top, r.width, this.flipped, this.arrows]);
+    const key = JSON.stringify([r.left, r.top, r.width, this.flipped, this.arrows, this.badge]);
     if (key === this.drawn) return;
     this.drawn = key;
     Object.assign(this.svg.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.width}px` });
     this.svg.setAttribute('viewBox', '0 0 8 8');
-    this.svg.replaceChildren(...this.arrows.map((a) => arrow(a, this.flipped)));
+    this.svg.replaceChildren(...this.arrows.map((a) => arrow(a, this.flipped)), ...(this.badge ? [badge(this.badge, this.flipped)] : []));
   }
 
   private makeDraggable(bar: HTMLElement): void {
@@ -201,6 +204,30 @@ export class Overlay {
   }
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+export const KIND_COLOR: Record<string, string> = {
+  brilliant: '#26c2a3', great: '#5b8bd0', best: '#81b64c', excellent: '#96bc4b', good: '#77915f', book: '#a88865', forced: '#7d8a93',
+  inaccuracy: '#f7c631', mistake: '#ff7f2a', blunder: '#fa412d',
+};
+
+/** A round mark on the top right corner of a square, like a sticker on the piece. */
+export function badge(b: Badge, flipped: boolean): SVGElement {
+  const f = b.square.charCodeAt(0) - 97, r = Number(b.square[1]) - 1;
+  const [x, y] = flipped ? [7 - f, r] : [f, 7 - r];
+  const R = 0.21;
+  const cx = Math.min(x + 0.93, 8 - R - 0.02), cy = Math.max(y + 0.07, R + 0.02);
+  const el = (tag: string, attrs: Record<string, string | number>) => {
+    const n = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    return n;
+  };
+  const text = el('text', { x: cx, y: cy, fill: '#fff', 'font-size': b.glyph.length > 1 ? 0.25 : 0.29, 'font-weight': 800, 'font-family': 'system-ui, "Segoe UI", sans-serif', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+  text.textContent = b.glyph;
+  const g = el('g', { 'data-badge': b.kind });
+  g.append(el('circle', { cx, cy: cy + 0.02, r: R, fill: 'rgb(0 0 0 / .35)' }), el('circle', { cx, cy, r: R, fill: KIND_COLOR[b.kind] ?? '#777' }), text);
+  return g;
+}
+
 export function arrow(a: Arrow, flipped: boolean): SVGElement {
   const at = (sq: string): [number, number] => {
     const f = sq.charCodeAt(0) - 97, r = Number(sq[1]) - 1;
@@ -215,7 +242,7 @@ export function arrow(a: Arrow, flipped: boolean): SVGElement {
     [x1 + ux * 0.3 - uy * w, y1 + uy * 0.3 + ux * w], [bx - uy * w, by + ux * w], [bx - uy * wing, by + ux * wing],
     [x2, y2], [bx + uy * wing, by - ux * wing], [bx + uy * w, by - ux * w], [x1 + ux * 0.3 + uy * w, y1 + uy * 0.3 - ux * w],
   ];
-  const p = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+  const p = document.createElementNS(SVG, 'polygon');
   p.setAttribute('points', pts.map((q) => q.map((n) => n.toFixed(3)).join(',')).join(' '));
   p.setAttribute('fill', COLOR[a.kind]);
   p.setAttribute('opacity', a.kind === 'alt' ? '0.55' : '0.85');

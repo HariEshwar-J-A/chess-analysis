@@ -9,6 +9,8 @@ Text to paste into the Chrome Web Store dashboard. The name and summary come fro
 > Kibitz analyses chess games with Stockfish, right on the page.
 >
 > • Your finished games: open Kibitz from the Chess.com menu, pick a game, and get accuracy, a grade for every move, the key moments explained in words, and clock use.
+> • Your own ideas: try moves on the board during a review. They are kept as side lines, graded, and included in the PGN you export.
+> • Two engines: Stockfish 19 Lite, or the full-size Stockfish 19.
 > • Games you are watching: the evaluation and best lines follow the board on your screen.
 > • While you are playing another person: Kibitz is off, in every tab, until your game ends. There is no setting to change that.
 >
@@ -28,7 +30,7 @@ Text to paste into the Chrome Web Store dashboard. The name and summary come fro
 
 **Why `storage` is needed**
 
-> Keeps the user's settings and username on the device, and notes which tab has a running game so that analysis stays off in all tabs while the user plays.
+> Keeps the user's settings, username and saved side lines on the device, and notes which tab has a running game so that analysis stays off in all tabs while the user plays.
 
 **Why host access is needed**
 

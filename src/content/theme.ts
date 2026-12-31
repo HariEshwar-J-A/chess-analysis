@@ -12,8 +12,6 @@ const COLORS: Record<string, [string, string]> = {
   line: ['color-mix(in srgb, var(--color-icon-subtle) 25%, transparent)', 'rgb(255 255 255 / .1)'], ink: ['var(--color-icon-boldest)', 'rgb(255 255 255 / .85)'], muted: ['var(--color-icon-default)', 'rgb(255 255 255 / .5)'],
   accent: ['var(--color-icon-boldest)', '#ffffff'], link: ['var(--color-text-link)', '#009fd9'], button: ['var(--color-icon-win)', '#81b64c'], buttonInk: ['#ffffff', '#ffffff'],
   selected: ['color-mix(in srgb, var(--color-icon-boldest) 17%, transparent)', 'rgb(255 255 255 / .14)'],
-  brilliant: ['#26c2a3', '#26c2a3'], great: ['#749bbf', '#749bbf'], best: ['#81b64c', '#81b64c'],
-  inaccuracy: ['#f7c631', '#f7c631'], mistake: ['#ffa459', '#ffa459'], blunder: ['#fa412d', '#fa412d'],
   whiteSide: ['#ffffff', '#ffffff'], blackSide: ['#403d39', '#403d39'], lastMove: ['rgb(255 255 51 / .5)', 'rgb(255 255 51 / .5)'],
 };
 const PIECES = ['p', 'n', 'b', 'r', 'q', 'k'];

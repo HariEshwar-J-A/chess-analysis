@@ -9,8 +9,13 @@ Free game analysis on Chess.com: a Chrome extension that adds Stockfish analysis
 - **Your old games.** Choose Kibitz in Chess.com's left menu. Your games are listed (from Chess.com's public API); click one to analyse it without leaving the page.
 - **The game on the page.** Game pages get a Kibitz tab in the sidebar. It follows the position on the board, and clicking a move or the graph moves the board.
 - **Live games you are watching.** Evaluation, the top three lines and the move list keep up with the game.
-- **Game report.** Accuracy, every move graded, key moments explained in words, accuracy by phase, and clock use.
-- **Export.** Copy the game as PGN with evaluations and comments.
+- **Game report.** Accuracy, every move graded, how the game went, key moments explained in words, what the errors were about, accuracy by phase and by piece, clock use, and what each player could work on.
+- **Grades on the board.** The move just played carries its grade on the piece, and the black-and-white chart has a coloured mark for every move. Click one to go there.
+- **Your own ideas.** Move a piece during a review and it becomes a side line under the game, graded like any other move. The game itself never changes. Side lines are kept on your computer.
+- **Two engines.** Stockfish 19 Lite (default) or the full-size Stockfish 19. A quick pass gives a complete report early, then a deeper one refines it, with the progress shown.
+- **Export.** Copy or download the PGN with evaluations, comments and your side lines.
+
+Arrow keys: left and right step through the moves, up and down go to the start and the end.
 
 The engine runs on your computer. There is no Kibitz account, server or tracking. Colours, board and pieces are read from the page, so they match your Chess.com theme.
 
@@ -47,8 +52,9 @@ How it fits together:
 
 - `src/sites/chesscom.ts` turns the page into a `GameState` (who is playing, whether it is over, the moves, the position shown) and finds where Kibitz fits in the layout.
 - `src/content/` runs in the page. It places the panel, draws arrows and reads the theme. `bridge.ts` reads Chess.com's board object, which only page scripts can see.
+- `src/core/` holds the grading, the insights and the side lines, with no browser code.
 - `src/panel/` is the analysis view, an extension page in a frame. Each tab gets its own, with its own engine. Tabs share only settings and the fair-play lock.
-- `src/engine/` runs Stockfish in web workers: one on the position you are looking at, up to three on the rest of the game. They stop when the tab is hidden.
+- `src/engine/` runs Stockfish in web workers: one on the position you are looking at, the others on the rest of the game (a quick pass, then a deep one). They stop when the tab is hidden.
 - `src/background.ts` keeps the list of tabs where you are playing.
 
 ## Privacy
