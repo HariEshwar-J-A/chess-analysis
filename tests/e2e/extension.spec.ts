@@ -207,6 +207,42 @@ test('moves tried on the board are kept beside the game and exported', async ({ 
   await expect(again.locator('#moves .side')).toHaveCount(0);
 });
 
+test('plays the game through, and stops when the user steps in', async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto('https://www.chess.com/game/live/1');
+  const panel = await panelOf(page);
+  const play = panel.getByRole('button', { name: 'Play the game' });
+  const paused = async () => {
+    await expect(play).toBeVisible();
+    const at = await pagePly(page);
+    await page.waitForTimeout(2300);
+    expect(await pagePly(page)).toBe(at);
+  };
+  await play.click(); // from the end of the game it starts over, on the site's own board
+  await expect.poll(() => pagePly(page)).toBe(0);
+  await expect.poll(() => pagePly(page), { timeout: 6000 }).toBe(2);
+  await panel.getByRole('button', { name: 'Pause' }).click();
+  await paused();
+  await set(page, { ply: 31 });
+  await expect(panel.locator('#moves [aria-current]')).toHaveText(/Qb8/);
+  await play.click();
+  await expect.poll(() => pagePly(page), { timeout: 6000 }).toBe(33);
+  await expect(play).toBeVisible({ timeout: 4000 }); // stops by itself at the end
+
+  await menu(page).click();
+  await panel.locator('.game').nth(1).click();
+  await page.mouse.click(400, 20);
+  await page.keyboard.press('Space');
+  await expect(panel.locator('#moves [aria-current]')).toHaveText(/e5/, { timeout: 5000 });
+  await page.keyboard.press('ArrowLeft'); // stepping takes over
+  await expect(panel.locator('#moves [aria-current]')).toHaveText(/e4/);
+  await expect(play).toBeVisible();
+  await panel.getByRole('button', { name: 'Flip board' }).click();
+  await expect(panel.locator('#top')).toContainText('Duke');
+  await expect(panel.locator('#board > div').first()).toHaveAttribute('data-sq', 'h1');
+  await page.screenshot({ path: 'test-results/play.png' });
+});
+
 test('the full-size engine can be chosen', async ({ context }) => {
   const page = await context.newPage();
   await page.goto('https://www.chess.com/game/live/1');

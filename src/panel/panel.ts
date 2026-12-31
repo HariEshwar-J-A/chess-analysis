@@ -125,6 +125,7 @@ type Stored = Record<string, { at: number; lines: SavedSidelines }>;
 let loaded: Promise<void> = Promise.resolve();
 
 function newGame(): void {
+  pause();
   const mine = (sides = new Sidelines(() => line));
   savedVersion = 0;
   reviews = new Map();
@@ -155,6 +156,7 @@ async function keepLines(): Promise<void> {
 
 /** Goes to a place in the game or a side line, in the full view (the page's own board can't be sent into one). */
 function go(to: Cursor): void {
+  pause();
   stepped = to;
   if (!full) return send({ type: 'view', full: true });
   refresh();
@@ -185,13 +187,14 @@ function schedule(): void {
 function render(): void {
   document.body.className = full ? 'full' : 'docked';
   // The step buttons sit under the board when there is one, and at the foot of the side column otherwise.
-  const home = full ? $('stage') : $('panel');
-  if ($('nav').parentElement !== home) home.append($('nav'));
+  if (full && $('nav').parentElement !== $('stage')) $('under').before($('nav'));
+  else if (!full && $('nav').parentElement !== $('panel')) $('panel').append($('nav'));
   if (full) renderGames();
   const ok = engineAllowed(verdict) && !!state;
   $('notice').hidden = ok;
   $('content').hidden = !ok;
-  $('nav').hidden = !ok;
+  $('nav').hidden = $('under').hidden = !ok;
+  if (!ok) pause();
   if (!ok || !state) {
     $('notice').textContent = verdict.message;
     report = null;
@@ -377,6 +380,7 @@ function sendMarks(arrows: Arrow[], badge: Badge | null, gauge: Gauge | null): v
 }
 
 function jump(ply: number): void {
+  pause();
   const end = line.plies.length;
   const to = Math.max(0, Math.min(ply, end));
   if (!full) return send({ type: 'jump', ply: to });
@@ -386,6 +390,7 @@ function jump(ply: number): void {
 }
 
 function step(by: 1 | -1): void {
+  pause();
   if (!full) return send({ type: 'step', by });
   const { ply, side } = cursor;
   if (!side) return jump(ply + by);
@@ -398,23 +403,65 @@ function press(key: string): boolean {
   else if (key === 'ArrowRight') step(1);
   else if (key === 'ArrowUp') jump(0);
   else if (key === 'ArrowDown') jump(Infinity);
+  else if (key === ' ') togglePlay();
   else if (key === 'Escape' && full) send({ type: 'view', full: false });
   else return false;
   return true;
 }
 
+// ---- Playing the game through by itself.
+
+/** Long enough to take in a move and its grade. */
+const PLAY_EVERY = 2000;
+let playing: ReturnType<typeof setInterval> | undefined;
+/** Set while playback makes a move, so that it isn't taken for the user stepping in. */
+let ticking = false;
+let playedFrom = '';
+
+const atEnd = () => !loose && (cursor.side ? full && !cursor.side.children.length : cursor.ply >= line.plies.length);
+
+function pause(): void {
+  if (ticking || playing === undefined) return;
+  clearInterval(playing);
+  playing = undefined;
+  schedule();
+}
+
+function tick(): void {
+  // Nothing moved since the last step: the end of a line on the page's own board, say.
+  if (atEnd() || shownFen() === playedFrom) return pause();
+  playedFrom = shownFen();
+  ticking = true;
+  step(1);
+  ticking = false;
+}
+
+function togglePlay(): void {
+  if (playing !== undefined) return pause();
+  playedFrom = '';
+  if (atEnd()) jump(0);
+  else tick();
+  playing = setInterval(tick, PLAY_EVERY);
+  schedule();
+}
+
 function renderNav(): void {
   const icon = (d: string) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d }));
-  const key = (label: string, d: string, click: () => void, off = false) => h('button', { 'aria-label': label, title: label, disabled: off, click }, icon(d));
+  const key = (label: string, d: string, click: () => void, off = false, cls?: string) => h('button', { class: cls, 'aria-label': label, title: label, disabled: off, click }, icon(d));
   const start = !loose && !cursor.side && cursor.ply === 0;
-  const end = !loose && (cursor.side ? full && !cursor.side.children.length : cursor.ply >= line.plies.length);
-  fill($('nav'), [start, end, full], () => [
+  const end = atEnd();
+  const on = playing !== undefined;
+  const nav = $('nav');
+  const focused = [...nav.children].indexOf(document.activeElement as Element);
+  const rebuilt = fill(nav, [start, end, on, !cursor.side], () => [
     key('First move', 'M6 5h2.5v14H6zM19 5v14l-10-7z', () => jump(0), start),
-    key('Previous move', 'M16.5 4v16L6 12z', () => step(-1), start),
-    key('Next move', 'M7.5 4v16L18 12z', () => step(1), end),
-    key('Last move', 'M15.5 5H18v14h-2.5zM5 5v14l10-7z', () => jump(Infinity), !loose && !cursor.side && end),
-    full ? key('Flip board', 'M8 3 3.5 8H7v12h2V8h3.5zM16 21l4.5-5H17V4h-2v12h-3.5z', () => { flip = !flip; schedule(); }) : null,
+    key('Previous move', 'M15.5 5.5 14 4l-8 8 8 8 1.5-1.5L9 12z', () => step(-1), start),
+    key(on ? 'Pause' : 'Play the game', on ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M7.5 4v16L19 12z', togglePlay, !line.plies.length, 'play'),
+    key('Next move', 'M8.5 5.5 10 4l8 8-8 8-1.5-1.5L15 12z', () => step(1), end),
+    key('Last move', 'M15.5 5H18v14h-2.5zM5 5v14l10-7z', () => jump(Infinity), !cursor.side && end),
   ]);
+  if (rebuilt && focused >= 0) (nav.children[focused] as HTMLElement).focus();
+  fill($('under'), 'flip', () => [h('button', { click: () => { flip = !flip; schedule(); } }, icon('M8 3 3.5 8H7v12h2V8h3.5zM16 21l4.5-5H17V4h-2v12h-3.5z'), 'Flip board')]);
 }
 
 function renderStage(fen: string, last: string | undefined, arrows: Arrow[], badge: Badge | null): void {
@@ -694,7 +741,10 @@ async function start(): Promise<void> {
     active = (c.active.newValue as ActiveGame[] | undefined) ?? [];
     apply();
   });
-  const visible = () => analyzer.setPaused(document.hidden);
+  const visible = () => {
+    analyzer.setPaused(document.hidden);
+    if (document.hidden) pause();
+  };
   document.addEventListener('visibilitychange', visible);
   visible();
 
@@ -720,6 +770,8 @@ async function start(): Promise<void> {
   });
   document.addEventListener('keydown', (e) => {
     if (/INPUT|SELECT/.test((e.target as Element).tagName)) return;
+    // The space bar presses a focused button, so it only plays and pauses elsewhere.
+    if (e.key === ' ' && (e.target as Element).closest('button')) return;
     if (press(e.key)) e.preventDefault();
   });
   port.onDisconnect.addListener(() => {
