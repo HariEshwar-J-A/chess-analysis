@@ -20,8 +20,13 @@ export interface ActiveGame {
   gameId: string;
 }
 
-export function judge(state: Pick<GameState, 'role' | 'unsupportedVariant'> | null, active: ActiveGame[]): Verdict {
-  const role: Role = state?.role ?? 'none';
+/**
+ * `page` is the role on the page itself. It matters when `state` is an old game opened from the
+ * list: reviewing one is still off while the page behind it has the user's own running game.
+ */
+export function judge(state: Pick<GameState, 'role' | 'unsupportedVariant'> | null, active: ActiveGame[], page: Role = 'none'): Verdict {
+  const own: Role = state?.role ?? 'none';
+  const role = page === 'playing' || page === 'unknown' ? page : own;
   if (role === 'playing') {
     return { mode: 'locked', message: 'You are playing. Analysis opens when the game ends.' };
   }
@@ -31,7 +36,7 @@ export function judge(state: Pick<GameState, 'role' | 'unsupportedVariant'> | nu
       message: `You have a game running on ${active[0].site}. Analysis is off in every tab until it ends.`,
     };
   }
-  if (role === 'none') return { mode: 'idle', message: 'No game on this page.' };
+  if (role === 'none') return { mode: 'idle', message: 'Pick one of your games to analyse it.' };
   if (role !== 'spectating' && role !== 'finished') {
     return { mode: 'locked', message: "Can't confirm that you are only watching, so analysis stays off." };
   }

@@ -43,10 +43,23 @@ export interface Arrow {
   kind: 'best' | 'alt' | 'played';
 }
 
-export type ToPanel = { type: 'state'; state: GameState };
+/** The look of the host page, for the panel to wear. Images and the font are data URLs. */
+export interface Theme {
+  colors: Record<string, string>;
+  board?: string;
+  pieces: Record<string, string>;
+  headingFont?: string;
+}
+
+export type ToPanel =
+  | { type: 'state'; state: GameState }
+  | { type: 'view'; full: boolean }
+  | { type: 'theme'; theme: Theme }
+  | { type: 'account'; user: string | null };
 export type FromPanel =
   | { type: 'arrows'; arrows: Arrow[] }
-  | { type: 'jump'; ply: number };
+  | { type: 'jump'; ply: number }
+  | { type: 'view'; full: boolean };
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 

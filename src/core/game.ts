@@ -49,20 +49,6 @@ export function findPly(fens: string[], shown: string, near: number): number | n
   return best;
 }
 
-/** The legal move from `fen` that leads to the given placement, if there is one. */
-export function moveTo(fen: string, shown: string): { san: string; after: string } | null {
-  let c: Chess;
-  try {
-    c = new Chess(fen);
-  } catch {
-    return null;
-  }
-  for (const m of c.moves({ verbose: true })) {
-    if (placement(m.after) === shown) return { san: m.san, after: m.after };
-  }
-  return null;
-}
-
 export function parseClocks(pgn: string): number[] {
   return [...pgn.matchAll(/\[%clk\s+(\d+):(\d+):([\d.]+)\]/g)].map((m) => +m[1] * 3600 + +m[2] * 60 + +m[3]);
 }

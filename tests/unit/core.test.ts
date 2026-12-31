@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { annotatedPgn, buildReport, cpToWin, gameAccuracy, moveAccuracy, reviewMove } from '../../src/core/analysis';
-import { buildLine, findPly, importPgn, moveTo, parseClocks, placement } from '../../src/core/game';
+import { buildLine, findPly, importPgn, parseClocks, placement } from '../../src/core/game';
 import { identifyOpening } from '../../src/core/openings';
 import type { PositionEval } from '../../src/core/types';
 import { parseInfo } from '../../src/engine/uci';
 import { terminalEval } from '../../src/engine/analyzer';
-import { toPlacement } from '../../src/sites/adapter';
-import { parseRoute, stateFromPgn } from '../../src/sites/lichess';
+import { outcomeFor, stateFromApi, type ApiGame } from '../../src/panel/games';
 import { OPERA, OPERA_PGN } from '../fixtures/opera';
 
 const game = buildLine(OPERA);
@@ -27,14 +26,6 @@ describe('game model', () => {
     expect(findPly(rep.fens, start, 2)).toBe(4);
     expect(findPly(rep.fens, 'nonsense', 0)).toBeNull();
   });
-  it('infers a new move from the board', () => {
-    expect(moveTo(game.fens[4], placement(game.fens[5]))?.san).toBe('d4');
-    expect(moveTo(game.fens[4], placement(game.fens[7]))).toBeNull();
-  });
-  it('turns pieces into a placement field, refusing overlaps', () => {
-    expect(toPlacement([{ file: 4, rank: 0, ch: 'K' }, { file: 0, rank: 7, ch: 'r' }])).toBe('r7/8/8/8/8/8/8/4K3');
-    expect(toPlacement([{ file: 4, rank: 0, ch: 'K' }, { file: 4, rank: 0, ch: 'r' }])).toBeNull();
-  });
   it('imports PGN', () => {
     expect(importPgn(OPERA_PGN)).toMatchObject({ sans: OPERA, headers: { Result: '1-0' } });
     expect(parseClocks('1. e4 { [%clk 0:02:59.9] } e5 { [%clk 1:00:01] }')).toEqual([179.9, 3601]);
@@ -44,18 +35,20 @@ describe('game model', () => {
   });
 });
 
-describe('Lichess pages', () => {
-  it('recognises game, TV and broadcast addresses', () => {
-    expect(parseRoute('/TP4gNJ3D')).toMatchObject({ kind: 'game', id: 'TP4gNJ3D' });
-    expect(parseRoute('/game/TP4gNJ3D/black')).toMatchObject({ kind: 'game', id: 'TP4gNJ3D' });
-    expect(parseRoute('/TP4gNJ3Dabcd')).toMatchObject({ kind: 'game', id: 'TP4gNJ3D' });
-    expect(parseRoute('/tv/blitz')).toMatchObject({ kind: 'tv' });
-    expect(parseRoute('/broadcast/x/round-8/sphO4FSj/hqw5Ulc3')).toMatchObject({ kind: 'broadcast', round: 'sphO4FSj', chapter: 'hqw5Ulc3' });
-    for (const p of ['/', '/training', '/analysis', '/practice', '/study/sphO4FSj', '/@/someone']) expect(parseRoute(p)).toBeNull();
+describe('games from the Chess.com API', () => {
+  const api: ApiGame = {
+    url: 'https://www.chess.com/game/live/9', pgn: OPERA_PGN, rules: 'chess', time_class: 'blitz', time_control: '180+2', end_time: 1,
+    white: { username: 'Morphy', rating: 2690, result: 'win' }, black: { username: 'Duke', rating: 2100, result: 'checkmated' },
+  };
+  it("opens from the user's side of the board", () => {
+    expect(stateFromApi(api, 'duke')).toMatchObject({ role: 'finished', flipped: true, sans: OPERA, result: '1-0', gameId: api.url });
+    expect(stateFromApi(api, 'morphy').flipped).toBe(false);
+    expect(() => stateFromApi({ ...api, pgn: OPERA_PGN.replaceAll('1-0', '*') }, 'duke')).toThrow('no final result');
   });
-  it('reads a broadcast PGN, skipping comments and variations', () => {
-    const s = stateFromPgn('[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. d4 { [%eval 0.15] [%clk 0:30:00] } 1... Nf6 (1... d5 2. c4) 2. c4! *', 'x');
-    expect(s).toMatchObject({ role: 'spectating', sans: ['d4', 'Nf6', 'c4'], clocks: [1800] });
+  it('tells wins, losses and draws apart', () => {
+    expect(outcomeFor(api, 'MORPHY')).toBe('win');
+    expect(outcomeFor(api, 'duke')).toBe('loss');
+    expect(outcomeFor({ ...api, white: { ...api.white, result: 'agreed' }, black: { ...api.black, result: 'agreed' } }, 'duke')).toBe('draw');
   });
 });
 

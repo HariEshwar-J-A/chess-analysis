@@ -1,6 +1,6 @@
 /**
- * Runs in the page's own world, because Chess.com and ChessTempo keep the game on their board
- * elements where an isolated content script cannot see it. Read-only, except for moving the
+ * Runs in the page's own world, because Chess.com keeps the game on its board element, where
+ * an isolated content script cannot see it. Read-only, except for moving the
  * page's own move cursor when the user clicks a move in the overlay.
  */
 import type { ChessComSnapshot } from '../sites/chesscom';
@@ -29,6 +29,14 @@ function chessComBoard(): Any {
     best.setAttribute('data-kibitz', '');
   }
   return best;
+}
+
+/** The signed-in user. The menu's own profile link backs up the page's data. */
+function chessComUser(): string | null {
+  const fromPage = attempt(() => (window as Any).context.user.username) ?? attempt(() => (window as Any).chesscom.user.username);
+  if (typeof fromPage === 'string' && fromPage) return fromPage;
+  const link = document.querySelector<HTMLAnchorElement>('#sidebar-main-menu a[href*="/member/"]');
+  return link ? decodeURIComponent(/\/member\/([^/?#]+)/.exec(link.href)?.[1] ?? '') || null : null;
 }
 
 let pgnKey = '';
@@ -60,22 +68,9 @@ function readChessCom(): ChessComSnapshot | null {
     fen: attempt(() => g.getFEN()) ?? '',
     ply: ids ? (ids.line === 0 ? ids.move + 1 : null) : 0,
     flipped: el.classList.contains('flipped') || !!attempt(() => g.getOptions().flipped),
-    user: attempt(() => (window as Any).context.user.username),
+    user: chessComUser(),
     hasPlayerControls: !!document.querySelector('[class*="resign-button"], [data-cy*="resign"], button[aria-label="Resign"]'),
     pgn,
-  };
-}
-
-function readChessTempo() {
-  const list: Any = document.querySelector('move-list');
-  const board = document.querySelector('chess-board');
-  if (!list || !board) return null;
-  return {
-    pgn: String(attempt(() => list.moveList.toPGN()) ?? ''),
-    result: list.querySelector('.ct-move-list-result-resultstring')?.textContent ?? '',
-    header: (document.querySelector('game-header') as HTMLElement | null)?.innerText ?? '',
-    fen: /FEN: ([^<]+)/.exec(board.querySelector('.ct-board-accessibility-description')?.textContent ?? '')?.[1]?.match(/^\S+ [wb] \S+ \S+ \d+ \d+/)?.[0] ?? null,
-    flipped: !!attempt(() => (board as Any).flipped),
   };
 }
 
@@ -96,20 +91,15 @@ function jumpTo(ply: number): void {
   }
 }
 
-if (location.hostname.endsWith('chess.com')) {
-  let had = false;
-  setInterval(() => {
-    if (document.hidden) return;
-    const snapshot = readChessCom();
-    if (snapshot || had) post({ kibitz: 'snapshot', snapshot });
-    had = !!snapshot;
-  }, 200);
-  window.addEventListener('message', (e) => {
-    if (e.source === window && e.data?.kibitz === 'jump') jumpTo(Number(e.data.ply));
-  });
-} else if (location.hostname.endsWith('chesstempo.com')) {
-  setInterval(() => {
-    const d = document.hidden ? null : readChessTempo();
-    if (d) post({ kibitz: 'chesstempo', ...d });
-  }, 300);
-}
+let had = false;
+setInterval(() => {
+  if (document.hidden) return;
+  const snapshot = readChessCom();
+  if (snapshot || had) post({ kibitz: 'snapshot', snapshot });
+  had = !!snapshot;
+}, 200);
+setInterval(() => post({ kibitz: 'user', user: chessComUser() }), 2000);
+post({ kibitz: 'user', user: chessComUser() });
+window.addEventListener('message', (e) => {
+  if (e.source === window && e.data?.kibitz === 'jump') jumpTo(Number(e.data.ply));
+});

@@ -3,11 +3,12 @@ import {
 } from '../core/analysis';
 import { engineAllowed, judge, type ActiveGame, type Verdict } from '../core/fairplay';
 import { buildLine, type Line as GameLine } from '../core/game';
-import { START_FEN, type Arrow, type FromPanel, type GameState, type ToPanel } from '../core/types';
+import { START_FEN, type Arrow, type FromPanel, type GameState, type Theme, type ToPanel } from '../core/types';
 import { Analyzer } from '../engine/analyzer';
 import { workerTransport } from '../engine/uci';
+import { drawBoard } from './board';
 import { $, fill, h, svg } from './dom';
-import { Standalone } from './standalone';
+import { Archive, outcomeFor, stateFromApi, type ApiGame } from './games';
 
 const DEPTHS = { quick: 12, standard: 16, deep: 20 } as const;
 type Strength = keyof typeof DEPTHS;
@@ -23,7 +24,20 @@ let report: Report | null = null;
 let view: View = 'position';
 let engineError = '';
 let port: chrome.runtime.Port | null = null;
-let standalone: Standalone | null = null;
+
+/** The game on the page, and the old game opened from the list, if any. The old one is shown first. */
+let page: GameState | null = null;
+let old: GameState | null = null;
+let full = false;
+/** Where the user has stepped to in the full view; null follows the page. */
+let stepped: number | null = null;
+let flip = false;
+let theme: Theme | null = null;
+
+let user = '';
+let archive: Archive | null = null;
+let listNote = '';
+let loading = false;
 
 const analyzer = new Analyzer({
   depth: DEPTHS.standard,
@@ -37,6 +51,16 @@ const analyzer = new Analyzer({
 
 const send = (m: FromPanel) => port?.postMessage(m);
 
+/** Works out what to show from the page, the opened game and the stepping in the full view. */
+function refresh(): void {
+  const base = old ?? page;
+  if (!base) {
+    state = null;
+    return apply();
+  }
+  accept(stepped !== null && full ? { ...base, ply: Math.min(stepped, base.sans.length), variationFen: undefined } : base);
+}
+
 function accept(next: GameState): void {
   const reset = !state || next.gameId !== state.gameId || next.initialFen !== state.initialFen || next.site !== state.site;
   state = next;
@@ -44,7 +68,7 @@ function accept(next: GameState): void {
 }
 
 function apply(reset = false): void {
-  verdict = judge(state, active);
+  verdict = judge(state, active, page?.role);
   const open = engineAllowed(verdict);
   if (open && state) {
     if (reset || state.sans.length !== line.plies.length || state.sans.at(-1) !== line.plies.at(-1)?.san) {
@@ -80,13 +104,17 @@ function schedule(): void {
 }
 
 function render(): void {
+  document.body.className = full ? 'full' : 'docked';
+  if (full) renderGames();
   const ok = engineAllowed(verdict);
   $('notice').hidden = ok;
   $('content').hidden = !ok;
   if (!ok || !state) {
-    $('notice').textContent = standalone && verdict.mode === 'idle' ? 'Import a finished game to see its analysis here.' : verdict.message;
+    $('notice').textContent = verdict.message;
     report = null;
-    send({ type: 'arrows', arrows: [] });
+    sendArrows([]);
+    // A locked game shows nothing, not even its position.
+    renderStage(START_FEN, undefined, []);
     return;
   }
   report = buildReport(line, analyzer.evalOf, state.clocks, state.timeControl);
@@ -177,7 +205,7 @@ function renderPosition(): void {
     if (ev.lines[0].pv[0]) arrowOf(ev.lines[0].pv[0], 'best');
   }
   sendArrows(arrows);
-  standalone?.draw(fen, s.ply ? line.plies[s.ply - 1]?.uci : undefined, arrows, s.flipped);
+  renderStage(fen, s.ply ? line.plies[s.ply - 1]?.uci : undefined, arrows, pct);
 }
 
 let lastArrows = '';
@@ -189,8 +217,123 @@ function sendArrows(arrows: Arrow[]): void {
 }
 
 function jump(ply: number): void {
-  if (standalone) standalone.go(ply);
-  else send({ type: 'jump', ply });
+  if (!full) return send({ type: 'jump', ply });
+  const end = line.plies.length;
+  const to = Math.max(0, Math.min(ply, end));
+  // Stepping to the end of the page's game picks up following it again.
+  stepped = !old && to === end ? null : to;
+  if (stepped === null && page && page.ply !== end) stepped = to;
+  refresh();
+}
+
+const step = (d: number) => jump((state?.ply ?? line.plies.length) + d);
+
+function renderStage(fen: string, last: string | undefined, arrows: Arrow[], pct = 50): void {
+  if (!full) return;
+  const flipped = !!state?.flipped !== flip;
+  drawBoard($('board'), { fen, last, arrows, flipped, theme });
+  const gauge = $('gauge');
+  gauge.classList.toggle('flipped', flipped);
+  (gauge.firstElementChild as HTMLElement).style.height = `${pct}%`;
+  const s = engineAllowed(verdict) ? state : null;
+  const name = (c: 'white' | 'black') => (s ? [h('b', {}, s.players[c]), h('span', { class: 'muted' }, s.players[`${c}Elo`] ? ` (${s.players[`${c}Elo`]})` : ''), clockOf(c)] : [h('b', {}, '\u00a0')]);
+  const clockOf = (c: 'white' | 'black') => {
+    const i = (s?.ply ?? 0) - 1;
+    const at = i >= 0 && line.plies[i]?.color !== c[0] ? i - 1 : i;
+    const t = s?.clocks?.[at];
+    return t === undefined ? null : h('time', {}, `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
+  };
+  fill($('top'), [s?.players, s?.ply, flipped, s?.clocks?.length], () => name(flipped ? 'white' : 'black'));
+  fill($('bottom'), [s?.players, s?.ply, flipped, s?.clocks?.length], () => name(flipped ? 'black' : 'white'));
+  fill($('nav'), 'nav', () => [
+    h('button', { click: () => jump(0), 'aria-label': 'First move' }, '⏮\uFE0E'), h('button', { click: () => step(-1), 'aria-label': 'Previous move' }, '◀\uFE0E'),
+    h('button', { click: () => step(1), 'aria-label': 'Next move' }, '▶\uFE0E'), h('button', { click: () => jump(Infinity), 'aria-label': 'Last move' }, '⏭\uFE0E'),
+    h('button', { click: () => { flip = !flip; schedule(); }, 'aria-label': 'Flip board' }, '⇅\uFE0E'),
+  ]);
+}
+
+async function loadGames(): Promise<void> {
+  if (!user || loading) return;
+  if (archive?.user !== user) archive = new Archive(user);
+  const mine = archive;
+  loading = true;
+  listNote = '';
+  schedule();
+  try {
+    await mine.load();
+    if (!mine.games.length) listNote = 'No finished games yet.';
+  } catch (e) {
+    if (mine === archive) listNote = (e as Error).message;
+  }
+  loading = false;
+  if (mine !== archive) void loadGames();
+  schedule();
+}
+
+function setUser(name: string): void {
+  if (!name || name.toLowerCase() === user.toLowerCase()) return;
+  user = name;
+  archive = null;
+  if (full) void loadGames();
+  schedule();
+}
+
+function openOld(g: ApiGame | null): void {
+  try {
+    old = g ? stateFromApi(g, user) : null;
+    stepped = g ? 0 : null;
+    flip = false;
+    listNote = '';
+    refresh();
+  } catch (e) {
+    listNote = (e as Error).message;
+    schedule();
+  }
+}
+
+function renderGames(): void {
+  const onPage = page && (page.role === 'finished' || page.role === 'spectating') ? page : null;
+  fill($('games'), [user, archive?.games.length, archive?.more, listNote, loading, old?.gameId, onPage?.gameId, onPage?.role], () => {
+    const out: Node[] = [];
+    if (onPage) {
+      out.push(h('h2', {}, 'On this page'), h('button', { class: 'game', 'aria-current': old ? undefined : 'true', click: () => openOld(null) },
+        h('span', { class: 'who' }, `${onPage.players.white} vs ${onPage.players.black}`),
+        h('span', { class: onPage.role === 'spectating' ? 'live' : 'muted' }, onPage.role === 'spectating' ? '● Live now' : onPage.result.replace(/1\/2/g, '½'))));
+    }
+    const input = h('input', { type: 'text', placeholder: 'Your Chess.com username', 'aria-label': 'Chess.com username', value: user }) as HTMLInputElement;
+    const form = h('form', { submit: (e) => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (!name) return;
+      setUser(name);
+      void chrome.storage.local.set({ user: name });
+    } }, input, h('button', { class: 'primary' }, 'Show'));
+    out.push(h('h2', {}, 'Your games'), form);
+    for (const g of archive?.games ?? []) {
+      const me = g.white.username.toLowerCase() === user.toLowerCase();
+      const them = me ? g.black : g.white;
+      const won = outcomeFor(g, user);
+      out.push(h('button', { class: 'game', 'aria-current': old?.gameId === g.url ? 'true' : undefined, click: () => openOld(g) },
+        h('i', { class: `res ${won}`, title: { win: 'Won', loss: 'Lost', draw: 'Drawn' }[won] }, { win: '+', loss: '−', draw: '=' }[won]),
+        h('span', { class: 'who' }, h('i', { class: `disc ${me ? 'w' : 'b'}`, title: me ? 'You had White' : 'You had Black' }), `${them.username} (${them.rating})`),
+        h('span', { class: 'muted' }, `${g.time_class[0].toUpperCase()}${g.time_class.slice(1)} · ${new Date(g.end_time * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`)));
+    }
+    if (loading) out.push(h('p', { class: 'muted', role: 'status' }, 'Loading games…'));
+    else if (listNote) out.push(h('p', { class: 'error', role: 'status' }, listNote));
+    if (archive?.games.length && archive.more && !loading) out.push(h('button', { class: 'more', click: () => void loadGames() }, 'Load older games'));
+    return out;
+  });
+}
+
+function wear(t: Theme): void {
+  theme = t;
+  for (const [k, v] of Object.entries(t.colors)) document.documentElement.style.setProperty(`--${k}`, v);
+  if (t.headingFont && ![...document.fonts].some((f) => f.family.includes('Chess Sans'))) {
+    const f = new FontFace('Chess Sans', `url("${t.headingFont}")`, { weight: '600 900' });
+    document.fonts.add(f);
+    void f.load().catch(() => {});
+  }
+  schedule();
 }
 
 function drawGraph(): void {
@@ -296,7 +439,7 @@ function renderFooter(): void {
 
 async function copyPgn(btn: HTMLElement): Promise<void> {
   const s = state!;
-  const tags: Record<string, string> = { Event: 'Analysed game', Site: s.site, White: s.players.white, Black: s.players.black, Result: s.result };
+  const tags: Record<string, string> = { Event: 'Analysed game', Site: old ? old.gameId : s.site, White: s.players.white, Black: s.players.black, Result: s.result };
   if (s.players.whiteElo) tags.WhiteElo = s.players.whiteElo;
   if (s.players.blackElo) tags.BlackElo = s.players.blackElo;
   if (report?.opening) Object.assign(tags, { ECO: report.opening.eco, Opening: report.opening.name });
@@ -319,6 +462,7 @@ async function copyPgn(btn: HTMLElement): Promise<void> {
 async function start(): Promise<void> {
   settings = { ...DEFAULTS, ...((await chrome.storage.local.get(DEFAULTS)) as typeof DEFAULTS) };
   analyzer.setDepth(DEPTHS[settings.strength]);
+  user = String((await chrome.storage.local.get({ user: '' })).user);
   active = ((await chrome.storage.session.get('active')) as { active?: ActiveGame[] }).active ?? [];
   chrome.storage.session.onChanged.addListener((c) => {
     if (!c.active) return;
@@ -329,16 +473,33 @@ async function start(): Promise<void> {
   document.addEventListener('visibilitychange', visible);
   visible();
 
-  if (new URLSearchParams(location.search).has('standalone') && window.top === window) {
-    standalone = new Standalone(accept);
-    standalone.draw(START_FEN, undefined, [], false);
-    apply();
-    return;
-  }
   const tab = await chrome.tabs.getCurrent();
   if (tab?.id === undefined) return;
   port = chrome.tabs.connect(tab.id, { name: 'kibitz-panel', frameId: 0 });
-  port.onMessage.addListener((m: ToPanel) => m.type === 'state' && accept(m.state));
+  port.onMessage.addListener((m: ToPanel) => {
+    if (m.type === 'state') {
+      if (page && m.state.gameId !== page.gameId) stepped = old ? stepped : null;
+      page = m.state;
+      refresh();
+    } else if (m.type === 'theme') wear(m.theme);
+    else if (m.type === 'account') setUser(m.user ?? '');
+    else {
+      full = m.full;
+      if (!full) old = stepped = null;
+      else if (user && !archive) void loadGames();
+      document.body.className = full ? 'full' : 'docked';
+      if (state || page) refresh();
+      schedule();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (/INPUT|SELECT/.test((e.target as Element).tagName)) return;
+    if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'Escape' && full) send({ type: 'view', full: false });
+    else return;
+    e.preventDefault();
+  });
   port.onDisconnect.addListener(() => {
     port = null;
     analyzer.setGate(false);

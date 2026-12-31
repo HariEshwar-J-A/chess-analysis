@@ -1,64 +1,84 @@
-import type { Arrow } from '../core/types';
+import type { Arrow, Theme } from '../core/types';
+import type { ChessComAdapter } from '../sites/chesscom';
 
 const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
-.win, .pill { position: fixed; z-index: 2147483000; font: 13px/1.4 system-ui, sans-serif; color: #f1efe9; }
-.win { display: flex; flex-direction: column; background: #1d1f22; border: 1px solid #3a3d42; border-radius: 10px;
-  box-shadow: 0 12px 40px rgb(0 0 0 / .45); overflow: hidden; resize: both; min-width: 300px; min-height: 260px; max-width: 96vw; max-height: 96vh; }
-.bar { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 12px; background: #26292d; cursor: move; user-select: none; touch-action: none; flex: none; }
-.bar b { font-weight: 600; flex: 1; letter-spacing: .01em; }
-button { all: unset; cursor: pointer; width: 26px; height: 24px; text-align: center; border-radius: 5px; color: #c9c6bd; }
-button:hover { background: #3a3d42; color: #fff; }
-button:focus-visible { outline: 2px solid #6fb1ff; }
-iframe { flex: 1; width: 100%; border: 0; background: #1d1f22; }
+.win, .pill { font: 14px/1.4 system-ui, 'Segoe UI', Helvetica, Arial, sans-serif; color: var(--ink, #ddd); }
+.win { display: flex; flex-direction: column; background: var(--bg, #222); overflow: hidden; z-index: 90; }
+.win.dock { position: absolute; border-radius: 5px; }
+.win.float { position: fixed; z-index: 2147483000; width: 372px; height: min(680px, 88vh); right: 12px; top: 64px; border: 1px solid var(--line, #444);
+  border-radius: 5px; box-shadow: 0 12px 40px rgb(0 0 0 / .45); resize: both; min-width: 300px; min-height: 260px; max-width: 96vw; max-height: 96vh; }
+.win.full { position: fixed; right: 0; bottom: 0; z-index: 100; background: var(--page, #222); }
+.bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 6px 0 12px; user-select: none; flex: none; border-bottom: 1px solid var(--line, #444); }
+.float .bar { cursor: move; touch-action: none; }
+.full .bar { background: var(--bg, #222); height: 42px; padding: 0 16px; }
+.bar b { font: 700 15px 'Chess Sans', system-ui, sans-serif; flex: 1; }
+button { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 4px; color: var(--muted, #aaa); font-size: 13px; }
+button:hover { color: var(--ink, #fff); background: var(--raised, #333); }
+button:focus-visible { outline: 2px solid var(--link, #6fb1ff); }
+iframe { flex: 1; width: 100%; border: 0; min-height: 0; color-scheme: normal; }
 .dragging iframe { pointer-events: none; }
-.pill { right: 16px; bottom: 16px; max-width: 280px; padding: 8px 14px; background: #26292d; border: 1px solid #3a3d42; border-radius: 18px; box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
-.pill.open { cursor: pointer; width: auto; height: auto; text-align: left; }
-svg { position: fixed; z-index: 2147482000; pointer-events: none; }
+.pill { position: fixed; z-index: 2147483000; right: 16px; bottom: 16px; max-width: 300px; padding: 9px 15px; background: var(--bg, #222); color: var(--ink, #ddd); border: 1px solid var(--line, #444);
+  border-radius: 5px; box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
+.pill.still { cursor: default; }
+.pill.nudge { animation: nudge .4s; }
+@keyframes nudge { 30% { transform: translateY(-8px); } }
+svg { position: fixed; z-index: 80; pointer-events: none; }
 [hidden] { display: none !important; }
 `;
 
 const COLOR: Record<Arrow['kind'], string> = { best: '#2f9e6e', alt: '#4a8fd6', played: '#d2583f' };
+type Place = 'dock' | 'float' | 'full';
 
-/** Everything the extension adds to a page: a window holding the panel, a pill, and board arrows. */
+/**
+ * Everything the extension adds over a page. One frame holds the panel, and it moves between the
+ * site's side column, a floating window (when there is no column) and a full view under the
+ * site's own menu. Moving restyles the same element, so the panel and its engine keep running.
+ */
 export class Overlay {
   private host = document.createElement('div');
   private root = this.host.attachShadow({ mode: 'closed' });
   private win = document.createElement('div');
   private pill = document.createElement('button');
+  private expand = document.createElement('button');
+  private close = document.createElement('button');
   private svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   private frame: HTMLIFrameElement | null = null;
+  private wanted: 'page' | 'full' | null = null;
+  private place: Place | null = null;
   private arrows: Arrow[] = [];
   private flipped = false;
   private drawn = '';
-  minimised = false;
 
-  constructor(private board: () => HTMLElement | null, onToggle: () => void) {
+  constructor(private site: ChessComAdapter, on: { full(v: boolean): void; dock(v: boolean): void }) {
     const style = document.createElement('style');
     style.textContent = CSS;
-    this.win.className = 'win';
     this.win.setAttribute('role', 'complementary');
     this.win.setAttribute('aria-label', 'Kibitz analysis');
-    Object.assign(this.win.style, { width: '372px', height: 'min(680px, 88vh)', right: '12px', top: '64px' });
     const bar = document.createElement('div');
     bar.className = 'bar';
     const title = document.createElement('b');
     title.textContent = 'Kibitz';
-    const min = document.createElement('button');
-    min.textContent = '–';
-    min.title = 'Minimise';
-    min.setAttribute('aria-label', 'Minimise');
-    min.onclick = onToggle;
-    bar.append(title, min);
+    this.expand.onclick = () => on.full(this.wanted !== 'full');
+    this.close.textContent = 'Hide';
+    this.close.onclick = () => on.dock(false);
+    bar.append(title, this.expand, this.close);
     this.win.append(bar);
-    this.pill.className = 'pill open';
-    this.pill.onclick = onToggle;
+    this.pill.className = 'pill';
+    this.pill.onclick = () => !this.pill.classList.contains('still') && on.dock(true);
     this.win.hidden = this.pill.hidden = true;
     this.root.append(style, this.svg, this.win, this.pill);
     this.makeDraggable(bar);
     document.documentElement.append(this.host);
-    setInterval(() => this.draw(), 100);
+    setInterval(() => {
+      this.arrange();
+      this.draw();
+    }, 100);
+  }
+
+  wear(t: Theme): void {
+    for (const [k, v] of Object.entries(t.colors)) this.host.style.setProperty(`--${k}`, v);
   }
 
   hide(): void {
@@ -67,22 +87,42 @@ export class Overlay {
   }
 
   /** A notice with no panel behind it: the engine is not even loaded. */
-  showNotice(text: string): void {
+  notice(text: string): void {
     this.closePanel();
     this.pill.hidden = false;
+    this.pill.classList.add('still');
     this.pill.textContent = text;
   }
 
-  showPanel(): void {
+  nudge(): void {
+    this.pill.classList.remove('nudge');
+    void this.pill.offsetWidth;
+    this.pill.classList.add('nudge');
+  }
+
+  show(where: 'page' | 'full'): void {
     if (!this.frame) {
       this.frame = document.createElement('iframe');
       this.frame.src = chrome.runtime.getURL('panel.html');
       this.frame.title = 'Kibitz analysis';
+      this.frame.allow = 'clipboard-write';
       this.win.append(this.frame);
     }
-    this.win.hidden = this.minimised;
-    this.pill.hidden = !this.minimised;
-    this.pill.textContent = 'Kibitz: open analysis';
+    const opening = where === 'full' && this.wanted !== 'full';
+    this.wanted = where;
+    this.win.hidden = false;
+    // So that the arrow keys work straight away.
+    if (opening) this.frame.focus();
+    this.pill.hidden = true;
+    this.arrange();
+  }
+
+  /** Closed by the user. The panel is dropped, so nothing runs behind their back. */
+  minimise(): void {
+    this.closePanel();
+    this.pill.hidden = this.site.hasDockTab();
+    this.pill.classList.remove('still');
+    this.pill.textContent = 'Analyse with Kibitz';
   }
 
   setArrows(arrows: Arrow[], flipped: boolean): void {
@@ -94,13 +134,36 @@ export class Overlay {
   private closePanel(): void {
     this.frame?.remove();
     this.frame = null;
+    this.wanted = this.place = null;
     this.win.hidden = true;
     this.arrows = [];
     this.draw();
   }
 
+  private arrange(): void {
+    if (!this.wanted) return;
+    const dock = this.wanted === 'page' ? this.site.dock() : null;
+    const place: Place = this.wanted === 'full' ? 'full' : dock ? 'dock' : 'float';
+    if (place !== this.place) {
+      this.place = place;
+      this.win.style.cssText = '';
+      this.win.className = `win ${place}`;
+      this.expand.textContent = place === 'full' ? 'Back to the page' : 'Full view';
+      this.close.hidden = place === 'full';
+    }
+    if (dock) this.set({ left: dock.left + scrollX, top: dock.top + scrollY, width: dock.width, height: dock.height });
+    if (place === 'full') this.set(this.site.stage());
+  }
+
+  private set(box: Record<string, number>): void {
+    for (const [k, v] of Object.entries(box)) {
+      const px = `${Math.round(v)}px`;
+      if (this.win.style.getPropertyValue(k) !== px) this.win.style.setProperty(k, px);
+    }
+  }
+
   private draw(): void {
-    const el = this.arrows.length && !this.minimised ? this.board() : null;
+    const el = this.arrows.length && this.wanted === 'page' ? this.site.board() : null;
     if (!el) {
       if (this.drawn) this.svg.replaceChildren();
       this.drawn = '';
@@ -117,7 +180,7 @@ export class Overlay {
 
   private makeDraggable(bar: HTMLElement): void {
     bar.addEventListener('pointerdown', (e) => {
-      if ((e.target as Element).closest('button')) return;
+      if (this.place !== 'float' || (e.target as Element).closest('button')) return;
       const r = this.win.getBoundingClientRect();
       const dx = e.clientX - r.left, dy = e.clientY - r.top;
       bar.setPointerCapture(e.pointerId);
