@@ -1,0 +1,41 @@
+# Store listing
+
+Text to paste into the Chrome Web Store dashboard. The name and summary come from the manifest.
+
+## Store listing tab
+
+**Description**
+
+> Kibitz analyses chess games with Stockfish, right on the page.
+>
+> • Your finished games: open Kibitz from the Chess.com menu, pick a game, and get accuracy, a grade for every move, the key moments explained in words, and clock use.
+> • Games you are watching: the evaluation and best lines follow the board on your screen.
+> • While you are playing another person: Kibitz is off, in every tab, until your game ends. There is no setting to change that.
+>
+> The engine runs on your own computer. There is no Kibitz account and no tracking.
+>
+> Standard chess only. Kibitz is an independent, open-source project. It is not affiliated with or endorsed by Chess.com.
+
+**Category:** Games (or the closest one offered). **Language:** English
+
+**Images:** the icon is `static/icons/128.png`; the 1280x800 screenshots are in this folder.
+
+## Privacy tab
+
+**Single purpose**
+
+> Analyse chess games with a chess engine on Chess.com pages.
+
+**Why `storage` is needed**
+
+> Keeps the user's settings and username on the device, and notes which tab has a running game so that analysis stays off in all tabs while the user plays.
+
+**Why host access is needed**
+
+> www.chess.com: to read the game on the page and show the analysis there. api.chess.com: to list the user's finished games from Chess.com's public API.
+
+**Remote code:** No. Stockfish (WebAssembly) is inside the package.
+
+**Data usage:** the username goes only to Chess.com's own API, and nothing goes to the developer. The cautious answer is to tick "Personally identifiable information" (username) and "Website content" (games).
+
+**Privacy policy:** https://github.com/HariEshwar-J-A/chess-analysis/blob/main/PRIVACY.md

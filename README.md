@@ -1,6 +1,6 @@
 # Kibitz
 
-Free game analysis inside Chess.com: a Chrome extension that adds Stockfish analysis to the site itself, in the site's own style. It works on your finished games, and live on games **other people** are playing. While you are playing, it is off.
+Free game analysis on Chess.com: a Chrome extension that adds Stockfish analysis to the site itself, in the site's own style. It works on your finished games, and live on games **other people** are playing. While you are playing, it is off.
 
 *(A kibitzer is someone who watches a game and comments on it.)*
 
@@ -41,7 +41,7 @@ While you play, the panel and engine are not loaded, and the page reader passes 
 | `npm run dev` | Rebuild on change |
 | `npm run typecheck` / `npm test` | Types and unit tests |
 | `npm run test:e2e` | The built extension in Chromium against stand-in pages (`npx playwright install chromium` first) |
-| `npm run package` | Zip for the Chrome Web Store |
+| `npm run package` | Zip for the Chrome Web Store ([how to publish](PUBLISHING.md)) |
 
 How it fits together:
 
@@ -50,6 +50,10 @@ How it fits together:
 - `src/panel/` is the analysis view, an extension page in a frame. Each tab gets its own, with its own engine. Tabs share only settings and the fair-play lock.
 - `src/engine/` runs Stockfish in web workers: one on the position you are looking at, up to three on the rest of the game. They stop when the tab is hidden.
 - `src/background.ts` keeps the list of tabs where you are playing.
+
+## Privacy
+
+Nothing is sent to the developer. See [PRIVACY.md](PRIVACY.md).
 
 ## Licence
 
