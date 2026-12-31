@@ -95,6 +95,18 @@ export class ChessComAdapter {
     return document.querySelector<HTMLElement>('wc-chess-board[data-kibitz], wc-chess-board');
   }
 
+  /** Where an evaluation bar goes: the slot Chess.com keeps for one, or any free strip left of the board. */
+  gauge(): DOMRect | null {
+    const b = this.board()?.getBoundingClientRect();
+    if (!b?.width) return null;
+    const slot = document.querySelector('#board-layout-evaluation')?.getBoundingClientRect();
+    if (slot && slot.width >= 22 && slot.right <= b.left + 1) return new DOMRect(slot.left + 6, b.top, 20, b.height);
+    const nav = document.querySelector('#sidebar-main-menu')?.getBoundingClientRect();
+    const edge = nav && nav.width < innerWidth / 2 ? nav.right : 0;
+    const w = Math.min(20, b.left - edge - 6);
+    return w >= 6 ? new DOMRect(b.left - w - 4, b.top, w, b.height) : null;
+  }
+
   /** The page's side column, below its tabs, when the layout has room for one. */
   dock(): DOMRect | null {
     const side = document.querySelector('#board-layout-sidebar, .board-layout-sidebar');

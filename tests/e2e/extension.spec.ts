@@ -79,6 +79,7 @@ test("lists the signed-in user's old games and analyses one without leaving the 
   await expect(panel.locator('#insight')).toContainText('10. Nxb5');
   await expect(panel.locator('#loader')).toContainText('Whole game analysed', { timeout: 90_000 });
   await page.screenshot({ path: 'test-results/full.png' });
+  await expect(panel.locator('#gauge')).toHaveAttribute('aria-label', /^Evaluation \d/);
   await panel.getByRole('tab', { name: 'Game report' }).click();
   await expect(panel.locator('.acc strong').first()).toHaveText(/^\d/);
   await expect(panel.locator('.moment').first()).toBeVisible();

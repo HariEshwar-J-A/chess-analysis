@@ -5,10 +5,11 @@ import { engineAllowed, judge, type ActiveGame, type Verdict } from '../core/fai
 import { buildLine, type Line as GameLine } from '../core/game';
 import { advice, peak, story, THEMES } from '../core/insights';
 import { Sidelines, type Cursor, type SavedSidelines, type SideMove } from '../core/sidelines';
-import { START_FEN, type Arrow, type Badge, type FromPanel, type GameState, type Theme, type ToPanel } from '../core/types';
+import { START_FEN, type Arrow, type Badge, type FromPanel, type GameState, type Gauge, type Theme, type ToPanel } from '../core/types';
 import { Analyzer, QUICK_DEPTH } from '../engine/analyzer';
 import { ENGINES, type EngineId } from '../engine/engines';
 import { workerTransport } from '../engine/uci';
+import { drawGauge } from '../content/overlay';
 import { Board } from './board';
 import { $, fill, h, svg } from './dom';
 import { Archive, outcomeFor, stateFromApi, type ApiGame } from './games';
@@ -194,7 +195,8 @@ function render(): void {
   if (!ok || !state) {
     $('notice').textContent = verdict.message;
     report = null;
-    sendMarks([], null);
+    gauge = EVEN;
+    sendMarks([], null, null);
     // A locked game shows nothing, not even its position.
     renderStage(START_FEN, undefined, [], null);
     return;
@@ -275,10 +277,10 @@ function renderPosition(): void {
   const here = loose ? null : cursor;
   const ev = analyzer.current();
   const top = ev?.lines[0];
-  const pct = top ? lineWin(top) : 50;
+  // While the engine starts on a new position, the bar stays where it was.
+  if (top) gauge = { white: lineWin(top), text: top.mated ? '#' : top.mate !== undefined ? `M${Math.abs(top.mate)}` : Math.abs((top.cp ?? 0) / 100).toFixed(1) };
   fill($('evalrow'), [top?.cp, top?.mate, ev?.depth], () => [
     h('strong', {}, formatEval(top)),
-    h('div', { class: 'bar', role: 'img', 'aria-label': `White's winning chances ${Math.round(pct)}%` }, h('i', { style: `width:${pct}%` })),
     h('span', { class: 'depth' }, ev ? (ev.depth >= 99 ? 'final' : `depth ${ev.depth}`) : 'thinking…'),
   ]);
   fill($('lines'), [fen, ev?.lines, side?.id, ply], () => (ev?.lines ?? []).filter((l) => l.pv.length).slice(0, 3).map((l) =>
@@ -313,8 +315,8 @@ function renderPosition(): void {
     if (ev.lines[0].pv[0]) arrowOf(ev.lines[0].pv[0], 'best');
   }
   const kind = mark(m, played?.uci);
-  sendMarks(arrows, kind);
-  renderStage(fen, played?.uci, arrows, kind, pct);
+  sendMarks(arrows, kind, gauge);
+  renderStage(fen, played?.uci, arrows, kind);
 }
 
 /** The game as a score sheet, with the user's lines set in under the moves they branch from. */
@@ -364,12 +366,14 @@ function sideRow(root: SideMove): HTMLElement {
   } }, '×'));
 }
 
+const EVEN: Gauge = { white: 50, text: '0.0' };
+let gauge = EVEN;
 let lastMarks = '';
-function sendMarks(arrows: Arrow[], badge: Badge | null): void {
-  const key = JSON.stringify([arrows, badge, state?.flipped]);
+function sendMarks(arrows: Arrow[], badge: Badge | null, gauge: Gauge | null): void {
+  const key = JSON.stringify([arrows, badge, gauge, state?.flipped]);
   if (key === lastMarks) return;
   lastMarks = key;
-  send({ type: 'arrows', arrows, badge });
+  send({ type: 'arrows', arrows, badge, gauge });
 }
 
 function jump(ply: number): void {
@@ -413,13 +417,11 @@ function renderNav(): void {
   ]);
 }
 
-function renderStage(fen: string, last: string | undefined, arrows: Arrow[], badge: Badge | null, pct = 50): void {
+function renderStage(fen: string, last: string | undefined, arrows: Arrow[], badge: Badge | null): void {
   if (!full) return;
   const flipped = !!state?.flipped !== flip;
   board.draw({ fen, last, arrows, badge, flipped, theme });
-  const gauge = $('gauge');
-  gauge.classList.toggle('flipped', flipped);
-  (gauge.firstElementChild as HTMLElement).style.height = `${pct}%`;
+  drawGauge($('gauge'), gauge, flipped);
   const s = engineAllowed(verdict) ? state : null;
   const name = (c: 'white' | 'black') => (s ? [h('b', {}, s.players[c]), h('span', { class: 'muted' }, s.players[`${c}Elo`] ? ` (${s.players[`${c}Elo`]})` : ''), clockOf(c)] : [h('b', {}, '\u00a0')]);
   const clockOf = (c: 'white' | 'black') => {

@@ -1,4 +1,4 @@
-import type { Arrow, Badge, Theme } from '../core/types';
+import type { Arrow, Badge, Gauge, Theme } from '../core/types';
 import type { ChessComAdapter } from '../sites/chesscom';
 
 const CSS = `
@@ -25,6 +25,10 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; color-scheme: normal; }
 .pill.nudge { animation: nudge .4s; }
 @keyframes nudge { 30% { transform: translateY(-8px); } }
 svg { position: fixed; z-index: 80; pointer-events: none; }
+.gauge { position: fixed; z-index: 80; pointer-events: none; border-radius: 3px; overflow: hidden; background: var(--blackSide, #403d39); }
+.gauge i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--whiteSide, #fff); transition: height .3s; }
+.gauge.flipped i { bottom: auto; top: 0; }
+.gauge span { position: absolute; left: 0; right: 0; text-align: center; font: 700 10px/1 system-ui, 'Segoe UI', sans-serif; }
 [hidden] { display: none !important; }
 `;
 
@@ -49,6 +53,8 @@ export class Overlay {
   private place: Place | null = null;
   private arrows: Arrow[] = [];
   private badge: Badge | null = null;
+  private gauge: Gauge | null = null;
+  private bar = document.createElement('div');
   private flipped = false;
   private drawn = '';
 
@@ -69,7 +75,8 @@ export class Overlay {
     this.pill.className = 'pill';
     this.pill.onclick = () => !this.pill.classList.contains('still') && on.dock(true);
     this.win.hidden = this.pill.hidden = true;
-    this.root.append(style, this.svg, this.win, this.pill);
+    this.bar.hidden = true;
+    this.root.append(style, this.svg, this.bar, this.win, this.pill);
     this.makeDraggable(bar);
     document.documentElement.append(this.host);
     setInterval(() => {
@@ -126,9 +133,10 @@ export class Overlay {
     this.pill.textContent = 'Analyse with Kibitz';
   }
 
-  setMarks(arrows: Arrow[], badge: Badge | null, flipped: boolean): void {
+  setMarks(arrows: Arrow[], badge: Badge | null, gauge: Gauge | null, flipped: boolean): void {
     this.arrows = arrows;
     this.badge = badge;
+    this.gauge = gauge;
     this.flipped = flipped;
     this.draw();
   }
@@ -139,7 +147,7 @@ export class Overlay {
     this.wanted = this.place = null;
     this.win.hidden = true;
     this.arrows = [];
-    this.badge = null;
+    this.badge = this.gauge = null;
     this.draw();
   }
 
@@ -166,6 +174,16 @@ export class Overlay {
   }
 
   private draw(): void {
+    const at = this.gauge && this.wanted === 'page' ? this.site.gauge() : null;
+    this.bar.hidden = !at;
+    if (at) {
+      Object.assign(this.bar.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+      drawGauge(this.bar, this.gauge!, this.flipped, at.width >= 16);
+    }
+    this.drawMarks();
+  }
+
+  private drawMarks(): void {
     const el = (this.arrows.length || this.badge) && this.wanted === 'page' ? this.site.board() : null;
     if (!el) {
       if (this.drawn) this.svg.replaceChildren();
@@ -202,6 +220,20 @@ export class Overlay {
       bar.addEventListener('pointercancel', up, { once: true });
     });
   }
+}
+
+/** White's share as a column beside the board, with the evaluation at the end of the side that is ahead. */
+export function drawGauge(el: HTMLElement, g: Gauge, flipped: boolean, label = true): void {
+  el.className = `gauge${flipped ? ' flipped' : ''}`;
+  if (!el.firstElementChild) el.append(document.createElement('i'), document.createElement('span'));
+  const [fill, text] = el.children as unknown as [HTMLElement, HTMLElement];
+  const ahead = g.white >= 50;
+  fill.style.height = `${g.white}%`;
+  if (text.textContent !== g.text) text.textContent = g.text;
+  text.hidden = !label;
+  text.style.cssText = `${ahead !== flipped ? 'bottom' : 'top'}:5px;color:${ahead ? '#2b2926' : '#fff'}`;
+  el.setAttribute('role', 'img');
+  el.setAttribute('aria-label', `Evaluation ${ahead ? '' : '-'}${g.text}`);
 }
 
 const SVG = 'http://www.w3.org/2000/svg';

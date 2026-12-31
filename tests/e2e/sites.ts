@@ -19,7 +19,7 @@ const page = (user: string | null, board: boolean) => `<!doctype html><html><hea
   .tabs-active { background: none; }
 </style></head><body>
 <nav id="sidebar-main-menu"><div id="favorited-tabs"><div data-pin="play"><div class="sidebar-link-desktop-wrapper"><a class="sidebar-link" href="/play"><span class="sidebar-link-text">Play</span></a></div></div></div></nav>
-${board ? `<wc-chess-board class="board"></wc-chess-board>
+${board ? `<div id="board-layout-evaluation" style="position:absolute;left:182px;top:66px;width:30px;height:640px"></div><wc-chess-board class="board"></wc-chess-board>
 <div id="board-layout-sidebar" class="board-layout-sidebar"><div role="tablist" class="tabs-component"><div data-tab="game" role="tab" class="tabs-tab tabs-active"><span class="tabs-label">Analysis</span></div><div data-tab="newGame" role="tab" class="tabs-tab"><span class="tabs-label">New Game</span></div></div></div>` : ''}
 <script>
   window.context = ${JSON.stringify(user ? { user: { username: user } } : {})};

@@ -50,6 +50,13 @@ export interface Badge {
   glyph: string;
 }
 
+/** The evaluation bar beside the board. */
+export interface Gauge {
+  /** White's share, 0-100. */
+  white: number;
+  text: string;
+}
+
 /** The look of the host page, for the panel to wear. Images and the font are data URLs. */
 export interface Theme {
   colors: Record<string, string>;
@@ -66,7 +73,7 @@ export type ToPanel =
   /** An arrow key pressed while the page, not the panel, had the focus. */
   | { type: 'key'; key: string };
 export type FromPanel =
-  | { type: 'arrows'; arrows: Arrow[]; badge: Badge | null }
+  | { type: 'arrows'; arrows: Arrow[]; badge: Badge | null; gauge: Gauge | null }
   | { type: 'jump'; ply: number }
   /** One move on or back from wherever the page's board is, side lines included. */
   | { type: 'step'; by: 1 | -1 }
