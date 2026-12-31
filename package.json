@@ -1,0 +1,36 @@
+{
+  "name": "kibitz",
+  "version": "0.1.0",
+  "description": "Post-game and spectator chess analysis overlay for Lichess, Chess.com and more",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HariEshwar-J-A/chess-analysis.git"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/HariEshwar-J-A/chess-analysis/issues"
+  },
+  "homepage": "https://github.com/HariEshwar-J-A/chess-analysis#readme",
+  "dependencies": {
+    "chess.js": "^1.4.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "stockfish": "^19.0.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "private": true
+}

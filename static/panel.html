@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kibitz – chess analysis</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div id="standalone" hidden></div>
+<main id="panel">
+  <div id="notice" role="status" hidden></div>
+  <div id="content" hidden>
+    <header id="players"></header>
+    <div id="tabs" role="tablist"></div>
+    <section id="view-position">
+      <div id="evalrow"></div>
+      <div id="lines"></div>
+      <div id="insight"></div>
+      <div id="graph"></div>
+      <div id="moves"></div>
+    </section>
+    <section id="view-report" hidden></section>
+    <section id="view-settings" hidden></section>
+    <footer id="footer"></footer>
+  </div>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>
