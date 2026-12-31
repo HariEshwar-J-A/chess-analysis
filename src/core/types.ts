@@ -1,0 +1,65 @@
+/** What the person in front of this tab is doing, as reported by a site adapter. */
+export type Role =
+  | 'none' // no game on this page
+  | 'unknown' // a board we cannot vouch for: treated as playing
+  | 'playing' // the user is a player and the game is not over
+  | 'spectating' // someone else's game, still running
+  | 'finished'; // the game is over
+
+export interface Players {
+  white: string;
+  black: string;
+  whiteElo?: string;
+  blackElo?: string;
+}
+
+export interface GameState {
+  site: string;
+  role: Role;
+  /** True when the unfinished game is against a person, so the lock covers the whole browser. */
+  humanOpponent?: boolean;
+  gameId: string;
+  players: Players;
+  result: string;
+  termination?: string;
+  timeControl?: string;
+  /** Set when the rules are not standard chess; analysis is not offered. */
+  unsupportedVariant?: string;
+  initialFen: string;
+  /** Main line, SAN. */
+  sans: string[];
+  /** Seconds left after each main-line move, when the site exposes them. */
+  clocks?: number[];
+  /** Main-line ply shown on the page's board, or null when it shows something else. */
+  ply: number | null;
+  /** Full FEN on the board when it is off the main line. */
+  variationFen?: string;
+  flipped: boolean;
+}
+
+export interface Arrow {
+  from: string;
+  to: string;
+  kind: 'best' | 'alt' | 'played';
+}
+
+export type ToPanel = { type: 'state'; state: GameState };
+export type FromPanel =
+  | { type: 'arrows'; arrows: Arrow[] }
+  | { type: 'jump'; ply: number };
+
+export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+export interface Line {
+  /** Centipawns from White's point of view. */
+  cp?: number;
+  /** Moves to mate; positive when White mates. 0 with `mated` set means checkmate on the board. */
+  mate?: number;
+  mated?: 'w' | 'b';
+  pv: string[];
+}
+
+export interface PositionEval {
+  depth: number;
+  lines: Line[];
+}

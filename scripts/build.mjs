@@ -1,0 +1,21 @@
+import { context, build } from 'esbuild';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
+
+rmSync('dist', { recursive: true, force: true });
+mkdirSync('dist/engine', { recursive: true });
+for (const f of ['manifest.json', 'panel.html', 'panel.css', 'icons']) cpSync(`static/${f}`, `dist/${f}`, { recursive: true });
+
+// The single-threaded lite build. It looks for the .wasm with its own base name.
+const sf = 'node_modules/stockfish/';
+cpSync(`${sf}bin/stockfish-19-lite-single.js`, 'dist/engine/stockfish.js');
+cpSync(`${sf}bin/stockfish-19-lite-single.wasm`, 'dist/engine/stockfish.wasm');
+cpSync(`${sf}Copying.txt`, 'dist/engine/COPYING.txt');
+cpSync('THIRD_PARTY.md', 'dist/THIRD_PARTY.md');
+cpSync('LICENSE', 'dist/LICENSE');
+
+const options = {
+  entryPoints: { background: 'src/background.ts', content: 'src/content/main.ts', bridge: 'src/content/bridge.ts', panel: 'src/panel/panel.ts' },
+  outdir: 'dist', bundle: true, format: 'iife', target: 'chrome116', charset: 'utf8', logLevel: 'info',
+};
+if (process.argv.includes('--watch')) await (await context(options)).watch();
+else await build(options);
