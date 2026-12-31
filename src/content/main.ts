@@ -78,8 +78,8 @@ function run(site: ChessComAdapter): void {
 
   // In the full view the arrow keys belong to Kibitz, even after a click outside its frame.
   document.addEventListener('keydown', (e) => {
-    const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]');
-    if (!full || typing || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) return;
+    const typing = e.target instanceof Element && e.target.closest(e.key === ' ' ? 'input, textarea, select, [contenteditable], a, button' : 'input, textarea, select, [contenteditable]');
+    if (!full || typing || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', ' '].includes(e.key)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     send({ type: 'key', key: e.key });

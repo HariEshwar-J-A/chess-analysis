@@ -15,7 +15,7 @@ Free game analysis on Chess.com: a Chrome extension that adds Stockfish analysis
 - **Two engines.** Stockfish 19 Lite (default) or the full-size Stockfish 19. A quick pass gives a complete report early, then a deeper one refines it, with the progress shown.
 - **Export.** Copy or download the PGN with evaluations, comments and your side lines.
 
-Arrow keys: left and right step through the moves, up and down go to the start and the end.
+Arrow keys: left and right step through the moves, up and down go to the start and the end, and the space bar plays and pauses.
 
 The engine runs on your computer. There is no Kibitz account, server or tracking. Colours, board and pieces are read from the page, so they match your Chess.com theme.
 
