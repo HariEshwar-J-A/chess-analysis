@@ -2,12 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kibitz – chess analysis</title>
+<title>Kibitz</title>
 <link rel="stylesheet" href="panel.css">
 </head>
-<body>
-<div id="standalone" hidden></div>
+<body class="docked">
+<aside id="games" aria-label="Your games"></aside>
+<div id="stage">
+  <div class="name" id="top"></div>
+  <div id="boardrow"><div id="gauge"><i></i></div><div id="board" role="img"></div></div>
+  <div class="name" id="bottom"></div>
+  <div id="nav"></div>
+</div>
 <main id="panel">
   <div id="notice" role="status" hidden></div>
   <div id="content" hidden>

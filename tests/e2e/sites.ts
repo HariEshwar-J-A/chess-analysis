@@ -1,52 +1,62 @@
 import type { BrowserContext } from '@playwright/test';
 import { buildLine } from '../../src/core/game';
-import { OPERA } from '../fixtures/opera';
+import { OPERA, OPERA_PGN } from '../fixtures/opera';
 
 const line = buildLine(OPERA);
+const LETTER = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' } as Record<string, string>;
 
-/** What the fake site serves, changed by tests while pages are open. */
-export interface Fake {
-  shown: number;
-  moves: number;
-  status: { id: number; name: string };
-  spectator: boolean;
-}
+/** A stand-in for Chess.com with the layout, class names and theme variables the real page had on 2026-12-31. */
+const page = (user: string | null, board: boolean) => `<!doctype html><html><head><title>game</title><style>
+  @font-face { font-family: "Chess Sans"; src: url("/bundles/web/fonts/chess-sans/ChessSans-Bold.woff2") format("woff2"); font-weight: 700; }
+  body { margin: 0; background: #302e2b; font: 14px system-ui; color: #fff; --theme-background-color: #302e2b; --color-bg-opaque: #262421; --color-bg-container-light: rgba(255,255,255,.08);
+    --color-icon-subtle: rgba(255,255,255,.4); --color-icon-boldest: rgba(255,255,255,.85); --color-icon-default: rgba(255,255,255,.5); --color-text-link: #009fd9; --color-icon-win: #81b64c;
+    --theme-board-style-image: url('https://assets-themes.chess.com/image/x/200.png'); ${[...'wb'].flatMap((c) => [...'pnbrqk'].map((p) => `--theme-piece-set-${c}${p}: url('https://assets-themes.chess.com/image/y/150/${c}${p}.png');`)).join('')} }
+  #sidebar-main-menu { position: fixed; left: 0; top: 0; width: 170px; height: 100vh; background: rgba(0,0,0,.2); padding: 60px 8px; box-sizing: border-box; }
+  .sidebar-link { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px; color: #fff; text-decoration: none; font-weight: 700; }
+  wc-chess-board { position: absolute; left: 228px; top: 66px; width: 640px; height: 640px; background: #779556; }
+  #board-layout-sidebar { position: absolute; left: 948px; top: 16px; width: 300px; height: 780px; background: rgba(0,0,0,.2); border-radius: 5px; }
+  .tabs-component { display: flex; height: 57px; } .tabs-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; cursor: pointer; background: rgba(0,0,0,.14); }
+  .tabs-active { background: none; }
+</style></head><body>
+<nav id="sidebar-main-menu"><div id="favorited-tabs"><div data-pin="play"><div class="sidebar-link-desktop-wrapper"><a class="sidebar-link" href="/play"><span class="sidebar-link-text">Play</span></a></div></div></div></nav>
+${board ? `<wc-chess-board class="board"></wc-chess-board>
+<div id="board-layout-sidebar" class="board-layout-sidebar"><div role="tablist" class="tabs-component"><div data-tab="game" role="tab" class="tabs-tab tabs-active"><span class="tabs-label">Analysis</span></div><div data-tab="newGame" role="tab" class="tabs-tab"><span class="tabs-label">New Game</span></div></div></div>` : ''}
+<script>
+  window.context = ${JSON.stringify(user ? { user: { username: user } } : {})};
+  const L = ${JSON.stringify({ fens: line.fens, sans: line.plies.map((p) => p.san) })};
+  window.g = { ply: 33, moves: 33, mode: 'observing', as: undefined, result: '1-0' };
+  const b = document.querySelector('wc-chess-board');
+  if (b) b.game = { getMode: () => ({ name: g.mode }), getPlayingAs: () => g.as, getResult: () => g.result, getVariant: () => 'chess',
+    getHeaders: () => ({ White: 'Morphy', Black: 'Duke', WhiteElo: '2690', BlackElo: '2100', Result: g.result, TimeControl: '180' }),
+    getRawLines: () => [L.sans.slice(0, g.moves).map((san, i) => ({ san, beforeFen: L.fens[i] }))],
+    getSelectedNode: () => g.ply ? { ids: { move: g.ply - 1, line: 0 } } : undefined, getFEN: () => L.fens[g.ply],
+    getPGN: () => L.sans.map((s, i) => s + ' {[%clk 0:0' + (2 - Math.floor(i / 17)) + ':' + String(59 - ((i * 3) % 50)).padStart(2, '0') + ']}').join(' '),
+    getOptions: () => ({ flipped: false }), moveForward: () => { g.ply++ }, moveBackward: () => { g.ply-- } };
+</script></body></html>`;
 
-/** Same shapes the real pages had on 2026-12-31, including Lichess's isolation headers. */
-export async function fakeSites(context: BrowserContext, fake: Fake): Promise<void> {
-  const round = () => ({
-    game: { id: 'AbCd1234', variant: { key: 'standard', name: 'Standard' }, status: fake.status, winner: fake.status.id >= 30 ? 'white' : undefined },
-    player: { color: 'white', user: { username: 'Morphy' }, rating: 2690, ...(fake.spectator ? { spectator: true } : {}) },
-    opponent: { color: 'black', user: { username: 'Duke' }, rating: 2100 },
-    clock: { initial: 180, increment: 0 },
-    steps: line.fens.slice(0, fake.moves + 1).map((fen, i) => ({ fen, san: i ? line.plies[i - 1].san : null })),
+export async function fakeChessCom(context: BrowserContext, o: { user: string | null }): Promise<void> {
+  await context.route('https://www.chess.com/**', (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname.startsWith('/bundles')) return r.fulfill({ status: 404, body: '' });
+    return r.fulfill({ contentType: 'text/html', body: page(o.user, pathname !== '/home') });
   });
-  await context.route('https://lichess.org/**', async (r) => {
-    const url = new URL(r.request().url());
-    if (url.pathname.startsWith('/game/export/')) return r.fulfill({ contentType: 'application/x-chess-pgn', body: `[White "Morphy"]\n[Black "Duke"]\n[Result "1-0"]\n\n${line.plies.map((p, i) => `${i % 2 ? '' : `${i / 2 + 1}. `}${p.san} { [%clk 0:0${2 - Math.floor(i / 17)}:${String(59 - ((i * 3) % 50)).padStart(2, '0')}] }`).join(' ')} 1-0` });
-    if (r.request().headers().accept === 'application/json') return r.fulfill({ json: round() });
-    if (!/^\/(AbCd1234|training)$/.test(url.pathname)) return r.fulfill({ status: 404, body: '' });
-    await r.fulfill({
-      contentType: 'text/html',
-      headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless', 'Content-Security-Policy': "default-src 'self' 'unsafe-inline'; frame-src 'self'" },
-      body: `<!doctype html><title>game</title><body style="background:#ddd"><main class="round"><div class="round__app variant-standard">
-        <div class="round__app__board main-board"><div class="cg-wrap orientation-white manipulable"><cg-container style="width:480px;height:480px;display:block"><cg-board style="display:block;width:480px;height:480px;position:relative;background:#b58863"></cg-board></cg-container></div></div>
-        <r7lv><dv2x></dv2x></r7lv></div></main><script>
-        const L=${JSON.stringify({ fens: line.fens, sans: line.plies.map((p) => p.san) })}, N={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
-        window.show=(shown,moves,over)=>{const b=document.querySelector('cg-board');b.innerHTML='';L.fens[shown].split(' ')[0].split('/').forEach((row,y)=>{let x=0;for(const c of row){if(+c){x+=+c;continue}const p=document.createElement('piece');p.className=(c<'a'?'white ':'black ')+N[c.toLowerCase()];p.style.transform='translate('+x*60+'px, '+y*60+'px)';b.append(p);x++}});
-          document.querySelector('dv2x').innerHTML=L.sans.slice(0,moves).map((s,i)=>(i%2?'':'<ukxz>'+(i/2+1)+'</ukxz>')+'<aux8>'+s+'</aux8>').join('')+(over?'<div class="result-wrap"><p class="result">1-0</p></div>':'');
-          document.querySelectorAll('aux8').forEach((e,i)=>e.addEventListener('mousedown',()=>show(i+1,moves,over)))};
-        show(${fake.shown},${fake.moves},${fake.status.id >= 30});</script>`,
-    });
+  await context.route('https://assets-themes.chess.com/**', (r) => {
+    const m = /\/([wb])([pnbrqk])\.png$/.exec(r.request().url());
+    const body = m
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text x="50" y="82" font-size="88" text-anchor="middle" fill="${m[1] === 'w' ? '#f9f9f9' : '#4b4847'}" stroke="#222" stroke-width="2">${LETTER[m[2]]}&#xFE0E;</text></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges"><rect width="8" height="8" fill="#ebecd0"/>${Array.from({ length: 64 }, (_, i) => ((i >> 3) + i) % 2 ? `<rect x="${i % 8}" y="${i >> 3}" width="1" height="1" fill="#739552"/>` : '').join('')}</svg>`;
+    return r.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body });
   });
-  await context.route('https://www.chess.com/**', (r) => r.fulfill({
-    contentType: 'text/html',
-    body: `<!doctype html><title>game</title><body><wc-chess-board class="board" style="display:block;width:400px;height:400px;background:#779556"></wc-chess-board><script>
-      const L=${JSON.stringify({ fens: line.fens, sans: line.plies.map((p) => p.san) })};
-      window.g={ply:33,mode:'observing',as:undefined,result:'1-0'};
-      document.querySelector('wc-chess-board').game={getMode:()=>({name:g.mode}),getPlayingAs:()=>g.as,getResult:()=>g.result,getVariant:()=>'chess',
-        getHeaders:()=>({White:'Morphy',Black:'Duke',Result:g.result,TimeControl:'180'}),getRawLines:()=>[L.sans.map((san,i)=>({san,beforeFen:L.fens[i]}))],
-        getSelectedNode:()=>g.ply?{ids:{move:g.ply-1,line:0}}:undefined,getFEN:()=>L.fens[g.ply],getPGN:()=>'',getOptions:()=>({flipped:false}),
-        moveForward:()=>{g.ply++},moveBackward:()=>{g.ply--}};</script>`,
-  }));
+  const game = (n: number, rules = 'chess') => ({
+    url: `https://www.chess.com/game/live/${n}`, pgn: OPERA_PGN.replace('[Result', '[Variant "Standard"]\n[Result'), rules, time_class: 'blitz', time_control: '180', end_time: 1798000000 - (100 - n) * 86400,
+    white: { username: n % 2 ? 'Duke' : `Rival${n}`, rating: 1500 + n, result: 'win' }, black: { username: n % 2 ? `Rival${n}` : 'Duke', rating: 1500, result: 'checkmated' },
+  });
+  await context.route('https://api.chess.com/**', (r) => {
+    const { pathname } = new URL(r.request().url());
+    const root = '/pub/player/duke/games/';
+    if (pathname === `${root}archives`) return r.fulfill({ json: { archives: ['11', '12'].map((m) => `https://api.chess.com${root}2026/${m}`) } });
+    if (pathname === `${root}2026/12`) return r.fulfill({ json: { games: [...Array.from({ length: 14 }, (_, i) => game(50 + i)), game(90, 'bughouse')] } });
+    if (pathname === `${root}2026/11`) return r.fulfill({ json: { games: [game(1), game(2)] } });
+    return r.fulfill({ status: 404, json: {} });
+  });
 }

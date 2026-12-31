@@ -47,7 +47,13 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   leaving.set(tabId, setTimeout(() => (leaving.delete(tabId), drop(tabId)), 12_000));
 });
 
-chrome.action.onClicked.addListener(async (tab) => {
-  const reply = tab.id === undefined ? null : await chrome.tabs.sendMessage(tab.id, { type: 'toggle' }).catch(() => null);
-  if (!reply?.handled) await chrome.tabs.create({ url: chrome.runtime.getURL('panel.html?standalone=1') });
+// The button works on supported sites only; their content script switches it on.
+chrome.runtime.onInstalled.addListener(() => void chrome.action.disable());
+chrome.runtime.onStartup.addListener(() => void chrome.action.disable());
+chrome.runtime.onMessage.addListener((m, sender) => {
+  if (sender.id === chrome.runtime.id && m?.type === 'hello' && sender.tab?.id !== undefined) void chrome.action.enable(sender.tab.id);
+});
+
+chrome.action.onClicked.addListener((tab) => {
+  if (tab.id !== undefined) void chrome.tabs.sendMessage(tab.id, { type: 'toggle' }).catch(() => undefined);
 });
