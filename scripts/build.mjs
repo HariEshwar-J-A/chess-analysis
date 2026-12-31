@@ -1,9 +1,13 @@
 import { context, build } from 'esbuild';
-import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist/engine', { recursive: true });
-for (const f of ['manifest.json', 'panel.html', 'panel.css', 'icons']) cpSync(`static/${f}`, `dist/${f}`, { recursive: true });
+for (const f of ['panel.html', 'panel.css', 'icons']) cpSync(`static/${f}`, `dist/${f}`, { recursive: true });
+
+// package.json holds the version, so `npm version minor` is all a release needs.
+const json = (f) => JSON.parse(readFileSync(f, 'utf8'));
+writeFileSync('dist/manifest.json', JSON.stringify({ ...json('static/manifest.json'), version: json('package.json').version }, null, 2));
 
 // The single-threaded lite build. It looks for the .wasm with its own base name.
 const sf = 'node_modules/stockfish/';

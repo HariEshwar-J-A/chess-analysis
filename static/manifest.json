@@ -1,9 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Kibitz: free game analysis for Chess.com",
+  "name": "Kibitz: free chess game analysis",
   "short_name": "Kibitz",
-  "description": "Free Stockfish analysis inside Chess.com, for your finished games and live games you watch. Off while you play.",
-  "version": "0.2.0",
+  "description": "Stockfish analysis on Chess.com pages, for your finished games and live games you watch. Off while you play. Unofficial.",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/16.png",
