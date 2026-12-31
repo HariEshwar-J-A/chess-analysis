@@ -7,7 +7,9 @@ const test = base.extend<{ user: string | null; context: BrowserContext }>({
   context: async ({ user }, use) => {
     const dist = resolve('dist');
     const ctx = await chromium.launchPersistentContext('', {
-      headless: true, executablePath: process.env.CHROMIUM, viewport: { width: 1440, height: 860 },
+      // Extensions need the full browser; without a channel Playwright picks its headless shell.
+      ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'chromium' }),
+      headless: true, viewport: { width: 1440, height: 860 },
       args: ['--headless=new', `--disable-extensions-except=${dist}`, `--load-extension=${dist}`, '--no-sandbox'],
     });
     await fakeChessCom(ctx, { user });
