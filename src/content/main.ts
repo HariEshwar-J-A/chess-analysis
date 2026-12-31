@@ -62,7 +62,10 @@ function run(site: ChessComAdapter): void {
     port = p;
     p.onDisconnect.addListener(() => port === p && (port = null));
     p.onMessage.addListener((m: FromPanel) => {
-      if (m.type === 'arrows') overlay.setMarks(watching() && !full ? m.arrows : [], watching() && !full ? m.badge : null, state?.flipped ?? false);
+      if (m.type === 'arrows') {
+        if (watching() && !full) overlay.setMarks(m.arrows, m.badge, m.gauge, state?.flipped ?? false);
+        else overlay.setMarks([], null, null, false);
+      }
       else if (m.type === 'jump' && watching()) site.jump(m.ply);
       else if (m.type === 'step' && watching()) site.step(m.by);
       else if (m.type === 'view') setFull(m.full);
